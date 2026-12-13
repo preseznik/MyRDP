@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../MyRDP/Core/*.cs"/>
+    <Compile Include="../Companion/ToolReceiver.cs"/>
+    <Compile Include="../Companion/PowerShellChannel.cs"/>
+    <Compile Include="../Companion/PowerShellCommand.cs"/>
+    <Compile Include="../Companion/ToolTerminal.cs"/>
+    <Compile Include="../Companion/ChannelRecovery.cs"/>
+    <Compile Include="../Companion/ToolPrompt.cs"/>
+    <Compile Include="../Companion/HostTheme.cs"/>
+    <Compile Include="../Companion/StandbyShortcut.cs"/>
+    <Compile Include="../Companion/Dirt2Settings.cs"/>
+    <Compile Include="../Companion/DesktopHost.cs"/>
+    <Compile Include="../Companion/ConsoleHandoff.cs"/>
+    <Compile Include="../Companion/ConsoleSetup.cs"/>
+    <EmbeddedResource Include="../MyRDP/ConsoleSetup.ps1" LogicalName="ConsoleSetup.ps1"/>
+    <None Update="WinRmFixture.ps1" CopyToOutputDirectory="PreserveNewest"/>
+    <Compile Include="../Companion/SharingNotice.cs"/>
+    <Compile Include="../Companion/DesktopInput.cs"/>
+    <Compile Include="../Companion/DesktopCapture.cs"/>
+    <Compile Include="../Companion/VirtualDisplay.cs"/>
+    <Compile Include="../Companion/VirtualDisplayDialog.cs"/>
+    <Compile Include="../Companion/HostMedia.cs"/>
+    <Compile Include="../Companion/LanPairing.cs"/>
+    <Compile Include="../Companion/ConsolePairDialog.cs"/>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('../Companion/obj/graphics/LanMedia.dll')">
+    <EmbeddedResource Include="../Companion/obj/graphics/LanMedia.dll" LogicalName="LanMedia.dll" />
+    <None Include="../Companion/obj/graphics/LanMedia.dll" Link="LanMedia.dll" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

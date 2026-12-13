@@ -1,0 +1,451 @@
+using AxMSTSCLib;
+using MSTSCLib;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Forms = System.Windows.Forms;
+
+namespace MyRDP;
+
+// WinUI composites its background over GDI child windows, even when they
+// receive pointer input. Keep the ActiveX control on an owned native surface.
+internal sealed partial class RdpSurface : IConnection
+{
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref System.Drawing.Point point);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
+    private sealed class Owner(nint handle) : Forms.IWin32Window
+    {
+        public nint Handle => handle;
+    }
+
+    private readonly Window window;
+    private readonly Owner owner;
+    private readonly DesktopWindow host = new()
+    {
+        FormBorderStyle = Forms.FormBorderStyle.None, ShowInTaskbar = false,
+        StartPosition = Forms.FormStartPosition.Manual, AutoScaleMode = Forms.AutoScaleMode.None
+    };
+    public Action? CloseRequested { get; set; }
+    public AxMsRdpClient10NotSafeForScripting Client { get; } = new();
+
+    private readonly Server server;
+    private readonly Action<Status> report;
+    private Grid? cell;
+    private bool visible, disposed, signedIn, reconnecting;
+    private readonly DispatcherTimer resize = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private DesktopSize? requestedSize;
+    private System.Drawing.Rectangle? fullScreen;
+    private Forms.Panel? fullScreenBar;
+    public DesktopMode Mode { get; private set; } = DesktopMode.Resize;
+    public Action? ReleaseFocus { get; set; }
+    public Action<bool>? KeyboardChanged { get; set; }
+    public Action<string>? KeyboardWarning { get; set; }
+    public Action<uint>? NetworkQuality { get; init; }
+    private readonly WindowsKey windowsKey;
+    public Action? ResizeUnavailable { get; set; }
+    public ToolLink? Tools { get; private set; }
+    public bool SetupCompanion { get; init; }
+    internal Func<bool>? MovingToConsole { get; init; }
+    private SetupDrive? setupDrive;
+    public string? SetupLetter => setupDrive?.Name;
+    public RdpSurface(Window window, Server server, Action<Status> report, DesktopMode mode = DesktopMode.Resize)
+    {
+        Mode = mode;
+        this.window = window;
+        owner = new(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        this.server = server;
+        this.report = report;
+        ((ISupportInitialize)Client).BeginInit();
+        Client.Dock = Forms.DockStyle.Fill;
+        host.Controls.Add(Client);
+        _ = host.Handle;
+        ((ISupportInitialize)Client).EndInit();
+        _ = Client.Handle;
+        windowsKey = new(host, SendWindowsKey);
+        host.ReleaseFocus += ReturnToHost;
+        host.FocusChanged += active =>
+        {
+            if (active && visible && signedIn && !reconnecting && !disposed) windowsKey.Start();
+            else windowsKey.Stop();
+            if (!active && !disposed && fullScreen != null) ExitFullScreen();
+            if (!disposed) KeyboardChanged?.Invoke(active);
+            if (active && signedIn && !windowsKey.Active)
+                KeyboardWarning?.Invoke("Use the Win button to send the Windows key.");
+        };
+        resize.Tick += (_, _) => ResizeDesktop();
+        host.FormClosing += (_, e) =>
+        {
+            if (disposed || e.CloseReason != Forms.CloseReason.UserClosing) return;
+            e.Cancel = true;
+            window.DispatcherQueue.TryEnqueue(() => CloseRequested?.Invoke());
+        };
+        window.AppWindow.Changed += WindowChanged;
+    }
+
+    private void ReturnToHost()
+    {
+        // Dispatch after the RDP control has received both modifier releases.
+        window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (disposed || !signedIn || !visible || !host.Visible || !host.ContainsFocus) return;
+            windowsKey.Stop();
+            ExitFullScreen();
+            ReleaseFocus?.Invoke();
+        });
+    }
+
+    public void FocusDesktop()
+    {
+        if (disposed || !visible || !host.Visible || !signedIn || reconnecting) return;
+        host.Activate();
+        Client.Focus();
+        host.ListenInForeground();
+        if (Client.ContainsFocus) windowsKey.Start();
+    }
+
+    private void SendWindowsKey(int key, bool up)
+    {
+        if (disposed || !signedIn || reconnecting) return;
+        int data = WindowsKeyData.Encode(key, up);
+        try
+        {
+            var input = (IMsRdpClientNonScriptable)Client.GetOcx()!;
+            input.SendKeys(1, ref up, ref data);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        {
+            KeyboardWarning?.Invoke("Windows key unavailable. Try the Win button.");
+        }
+    }
+
+    public void ShowRemoteStart()
+    {
+        if (!visible || !signedIn || disposed || reconnecting || !host.Visible) return;
+        FocusDesktop();
+        try { Client.SendRemoteAction(RemoteSessionActionType.RemoteSessionActionStartScreen); }
+        catch (Exception ex) when (ex is COMException or NotSupportedException or InvalidOperationException)
+        {
+            SendWindowsKey(0x5B, false);
+            SendWindowsKey(0x5B, true);
+        }
+    }
+
+    internal bool KeyboardEngaged => signedIn && !reconnecting && visible && host.Listening &&
+        Client.ContainsFocus && windowsKey.Foreground;
+
+    public void EnterFullScreen(System.Drawing.Rectangle bounds)
+    {
+        FocusDesktop();
+        if (disposed || cell == null || !KeyboardEngaged)
+            throw new InvalidOperationException("MyRDP could not capture the keyboard. Activate the desktop and try full screen again.");
+        fullScreen = bounds;
+        Arrange(cell);
+        ShowFullScreenBar();
+        FocusDesktop();
+        if (fullScreen == null || !KeyboardEngaged)
+        {
+            ExitFullScreen();
+            throw new InvalidOperationException("Keyboard focus changed. The desktop stayed windowed.");
+        }
+    }
+
+    public void ExitFullScreen()
+    {
+        if (fullScreen == null) return;
+        fullScreen = null;
+        fullScreenBar?.Dispose();
+        fullScreenBar = null;
+        if (cell != null) Arrange(cell);
+    }
+
+    // The owned ActiveX window covers WinUI, so keep its controls on that window.
+    private void ShowFullScreenBar()
+    {
+        fullScreenBar?.Dispose();
+        int Px(int units) => units * host.DeviceDpi / 96;
+        var bar = fullScreenBar = new Forms.Panel { BackColor = System.Drawing.Color.FromArgb(48, 48, 48) };
+        var start = new Forms.Button { Text = "Win", AccessibleName = "Open remote Start", TabStop = false };
+        var exit = new Forms.Button { Text = "Exit full screen   Ctrl+Alt", TabStop = false };
+        start.Click += (_, _) => ShowRemoteStart();
+        exit.Click += (_, _) => ReturnToHost();
+        bar.Controls.AddRange([start, exit]);
+        void Expand(bool show)
+        {
+            int width = Px(show ? 256 : 108);
+            bar.SetBounds((host.ClientSize.Width - width) / 2, 0, width, Px(show ? 40 : 6));
+            start.SetBounds(Px(4), Px(4), Px(60), Px(32));
+            exit.SetBounds(Px(68), Px(4), Px(184), Px(32));
+            start.Visible = exit.Visible = show;
+        }
+        bar.MouseEnter += (_, _) => Expand(true);
+        void Leave(object? sender, EventArgs args)
+        {
+            if (!bar.ClientRectangle.Contains(bar.PointToClient(Forms.Cursor.Position))) Expand(false);
+        }
+        bar.MouseLeave += Leave;
+        start.MouseLeave += Leave;
+        exit.MouseLeave += Leave;
+        Expand(false);
+        host.Controls.Add(bar);
+        bar.BringToFront();
+    }
+
+    public void Configure(string? password)
+    {
+        if (SetupCompanion) setupDrive = new SetupDrive();
+        Client.Server = server.Host;
+        if (server.User.Length > 0) Client.UserName = server.User;
+        Client.ColorDepth = 32;
+        Client.SecuredSettings2.KeyboardHookMode = 1; // Apply Windows shortcuts on the remote PC, even windowed.
+        var a = Client.AdvancedSettings9;
+        a.EnableWindowsKey = 1;
+        a.RDPPort = server.Port;
+        bool interactive = password == null;
+        // Windows checks the certificate on the actual connection. Level 2 shows
+        // its warning and remembers the user's choice for the presented certificate.
+        a.AuthenticationLevel = interactive || server.Gateway.Length == 0 ? 2u : 1u;
+        a.EnableCredSspSupport = true;
+        a.RedirectClipboard = server.Clipboard;
+        a.RedirectDrives = !SetupCompanion && server.Drives;
+        a.RedirectPrinters = server.Printers;
+        a.AudioCaptureRedirectionMode = server.Microphone;
+        a.RedirectDevices = a.RedirectPorts = a.RedirectSmartCards = false;
+        a.EnableAutoReconnect = true;
+        a.MaxReconnectAttempts = Status.RetryLimit;
+        a.GrabFocusOnConnect = false;
+        a.SmartSizing = Mode != DesktopMode.Native;
+        var secure = (IMsRdpClientNonScriptable5)Client.GetOcx()!;
+        setupDrive?.SelectOnly(secure);
+        secure.AllowCredentialSaving = false;
+        secure.AllowPromptingForCredentials = true;
+        secure.PromptForCredentials = interactive;
+        secure.PromptForCredsOnClient = true;
+        if (password != null) secure.ClearTextPassword = password;
+        if (server.Gateway.Length > 0)
+        {
+            var g = Client.TransportSettings2;
+            if (g.GatewayIsSupported == 0) throw new NotSupportedException("RD Gateway is unavailable.");
+            g.GatewayProfileUsageMethod = 1;
+            g.GatewayHostname = server.Gateway;
+            g.GatewayUsageMethod = 1;
+            g.GatewayCredSharing = 0;
+            g.GatewayCredsSource = 0;
+        }
+    }
+
+    public Task StartAsync(Grid cell, string? password, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        this.cell = cell;
+        // Tab selection can change before WinUI reattaches the session content.
+        cell.Loaded += Layout;
+        cell.LayoutUpdated += Layout;
+        Arrange(cell);
+        // A newly opened background tab has no XAML layout yet. Give the
+        // native control a usable viewport until the user first opens it.
+        if (!host.Visible) host.ClientSize = new(1280, 720);
+        var initial = CurrentSize();
+        Client.DesktopWidth = initial.Width;
+        Client.DesktopHeight = initial.Height;
+        Configure(password);
+        try
+        {
+            Client.CreateVirtualChannels(ToolWire.Channel);
+            Tools = new ToolLink(frame =>
+            {
+                if (disposed || !signedIn || reconnecting) throw new OperationCanceledException();
+                Client.SendOnVirtualChannel(ToolWire.Channel, frame);
+            });
+            Client.OnChannelReceivedData += (_, e) =>
+            {
+                if (!disposed && string.Equals(e.chanName, ToolWire.Channel, StringComparison.OrdinalIgnoreCase))
+                    Tools.Receive(e.data);
+            };
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or NotSupportedException)
+        {
+            // An unavailable optional channel must not block desktop sign-in.
+            Tools = null;
+        }
+        int? logonError = null, fatalError = null;
+        void Ready()
+        {
+            if (disposed || token.IsCancellationRequested) return;
+            logonError = null;
+            signedIn = true;
+            reconnecting = false;
+            if (visible && host.ContainsFocus)
+            {
+                host.ListenInForeground();
+                windowsKey.Start();
+            }
+            requestedSize = null;
+            ScheduleResize();
+            report(new(Phase.Connected, "Connected"));
+        }
+        Client.OnLoginComplete += (_, _) => Ready();
+        Client.OnAutoReconnecting += (_, e) =>
+        {
+            if (disposed || token.IsCancellationRequested || !signedIn || MovingToConsole?.Invoke() == true ||
+                !Status.CanRecover(e.disconnectReason, e.attemptCount))
+            {
+                e.pArcContinueStatus = AutoReconnectContinueState.autoReconnectContinueStop;
+                return;
+            }
+            e.pArcContinueStatus = AutoReconnectContinueState.autoReconnectContinueAutomatic;
+            windowsKey.Stop();
+            reconnecting = true;
+            Tools?.Reset();
+            ExitFullScreen();
+            resize.Stop();
+            report(new(Phase.Reconnecting, $"Reconnecting {e.attemptCount} of {Status.RetryLimit}"));
+        };
+        Client.OnAutoReconnecting2 += (_, e) =>
+        {
+            if (reconnecting && !e.networkAvailable)
+                report(new(Phase.Reconnecting, $"Waiting for network · {e.attemptCount} of {Status.RetryLimit}"));
+        };
+        Client.OnAutoReconnected += (_, _) => { if (reconnecting) Ready(); };
+        bool interactive = password == null;
+        Client.OnLogonError += (_, e) => logonError = e.lError;
+        Client.OnFatalError += (_, e) => fatalError = e.errorCode;
+        Client.OnDisconnected += (_, e) =>
+        {
+            if (disposed || token.IsCancellationRequested) return;
+            signedIn = reconnecting = false;
+            Tools?.Reset();
+            windowsKey.Stop();
+            resize.Stop();
+            int extended = 0;
+            string? explanation = null;
+            try
+            {
+                extended = (int)Client.ExtendedDisconnectReason;
+                explanation = Client.GetErrorDescription((uint)e.discReason, (uint)extended);
+            }
+            catch (COMException) { /* The control may already have torn down the session. */ }
+            report(Status.Rdp(e.discReason, server.Gateway.Length > 0,
+                new RdpDetails(interactive, extended, logonError, fatalError, explanation)));
+        };
+        Client.OnFocusReleased += (_, _) => ReturnToHost();
+        Client.OnNetworkStatusChanged += (_, e) =>
+        {
+            if (signedIn && !disposed && !reconnecting) NetworkQuality?.Invoke(e.qualityLevel);
+        };
+        Client.Connect();
+        return Task.CompletedTask;
+    }
+
+    private DesktopSize CurrentSize() => DesktopSize.Fixed(Mode) ?? DesktopSize.FromPixels(host.ClientSize.Width, host.ClientSize.Height,
+        fullScreen == null ? cell?.XamlRoot?.RasterizationScale ?? 1 : host.DeviceDpi / 96d);
+
+    public void SetMode(DesktopMode mode)
+    {
+        if (disposed) return;
+        Client.AdvancedSettings9.SmartSizing = mode != DesktopMode.Native;
+        Mode = mode;
+        requestedSize = null;
+        ScheduleResize();
+    }
+
+    private bool CanResize => !disposed && signedIn && !reconnecting && visible && host.Visible &&
+        (Mode == DesktopMode.Resize || DesktopSize.Fixed(Mode) != null);
+
+    private void ScheduleResize()
+    {
+        resize.Stop();
+        if (CanResize && CurrentSize() != requestedSize) resize.Start();
+    }
+
+    private void ResizeDesktop()
+    {
+        resize.Stop();
+        if (!CanResize) return;
+        var size = CurrentSize();
+        if (size == requestedSize) return;
+        requestedSize = size;
+        try
+        {
+            Client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, size.Millimeters(size.Width),
+                size.Millimeters(size.Height), 0, (uint)size.Scale, size.DeviceScale);
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            // Older hosts can reject a live display change. Keep the existing desktop scaled.
+            Mode = DesktopMode.Fit;
+            ResizeUnavailable?.Invoke();
+        }
+    }
+
+    private void Layout(object? sender, object args)
+    {
+        if (visible && cell != null) Arrange(cell);
+    }
+
+    private void WindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
+    {
+        if (args.DidPositionChange || args.DidSizeChange || args.DidPresenterChange || args.DidVisibilityChange)
+            Layout(sender, args);
+    }
+
+    public void Show(bool show)
+    {
+        if (disposed) return;
+        visible = show;
+        if (!visible)
+        {
+            windowsKey.Stop();
+            fullScreen = null;
+            fullScreenBar?.Dispose();
+            fullScreenBar = null;
+        }
+        if (show && cell != null) Arrange(cell);
+        else host.Hide();
+    }
+
+    public void Arrange(FrameworkElement cell)
+    {
+        if (disposed) return;
+        if (cell.XamlRoot == null || !visible || !cell.IsLoaded || !window.Visible || IsIconic(owner.Handle) ||
+            cell.ActualWidth <= 0 || cell.ActualHeight <= 0) { host.Hide(); return; }
+        var origin = cell.TransformToVisual(null).TransformPoint(default);
+        int Px(double d) => (int)Math.Round(d * cell.XamlRoot.RasterizationScale);
+        var topLeft = new System.Drawing.Point(Px(origin.X), Px(origin.Y));
+        if (!ClientToScreen(owner.Handle, ref topLeft)) { host.Hide(); return; }
+        var bounds = fullScreen ?? new System.Drawing.Rectangle(topLeft.X, topLeft.Y, Px(cell.ActualWidth), Px(cell.ActualHeight));
+        bool resized = host.Size != bounds.Size;
+        if (host.Bounds != bounds) host.Bounds = bounds;
+        if (!host.Visible)
+        {
+            host.TopMost = (GetWindowLong(owner.Handle, -20) & 8) != 0; // Match the owner's WS_EX_TOPMOST band.
+            host.Show(owner);
+            resized = true;
+        }
+        if (resized || CanResize && !resize.IsEnabled && requestedSize != CurrentSize()) ScheduleResize();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        windowsKey.Stop();
+        disposed = true;
+        Tools?.Reset();
+        resize.Stop();
+        window.AppWindow.Changed -= WindowChanged;
+        if (cell != null)
+        {
+            cell.Loaded -= Layout;
+            cell.LayoutUpdated -= Layout;
+        }
+        host.Hide();
+        try { if (Client.Connected != 0) Client.Disconnect(); }
+        catch (COMException) { /* Already closing. */ }
+        finally
+        {
+            try { host.Dispose(); }
+            finally { setupDrive?.Dispose(); }
+        }
+    }
+}

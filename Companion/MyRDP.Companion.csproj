@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Version>0.11.0</Version>
+    <DebugType>None</DebugType>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <ProbeDir>$(MSBuildProjectDirectory)\obj\graphics</ProbeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
+    <EmbeddedResource Include="Drivers/VirtualDisplayDriver-26.12.3-x64.zip" LogicalName="VirtualDisplay.zip" />
+    <EmbeddedResource Include="Drivers/LICENSE.txt" LogicalName="VirtualDisplay.License" />
+    <Compile Include="../MyRDP/Core/ToolWire.cs" Link="ToolWire.cs" />
+    <Compile Include="../MyRDP/Core/ShareWire.cs" Link="ShareWire.cs" />
+    <Compile Include="../MyRDP/Core/ConsolePairing.cs" Link="ConsolePairing.cs" />
+    <Compile Include="../MyRDP/Core/PictureCheck.cs" Link="PictureCheck.cs" />
+    <Compile Include="../MyRDP/Core/CaptureSample.cs" Link="CaptureSample.cs" />
+    <EmbeddedResource Include="$(ProbeDir)\DesktopCapture.dll" LogicalName="DesktopCapture.dll" />
+    <EmbeddedResource Include="$(ProbeDir)\LanMedia.dll" LogicalName="LanMedia.dll" />
+    <EmbeddedResource Include="$(ProbeDir)\GraphicsCheck-x86.exe" LogicalName="GraphicsCheck-x86.exe" />
+    <EmbeddedResource Include="$(ProbeDir)\GraphicsCheck-x64.exe" LogicalName="GraphicsCheck-x64.exe" />
+  </ItemGroup>
+  <Target Name="BuildCapture" BeforeTargets="PrepareForBuild" Inputs="DesktopCapture.cpp;VirtualDisplay.cpp;LanVideo.cpp;LanAudio.cpp;Build-Capture.ps1"
+          Outputs="$(ProbeDir)\DesktopCapture.dll;$(ProbeDir)\LanMedia.dll">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\Build-Capture.ps1&quot; -OutputFolder &quot;$(ProbeDir)&quot;" />
+  </Target>
+  <Target Name="BuildGraphicsChecks" BeforeTargets="PrepareForBuild"
+          Inputs="../tests/GraphicsCheck.cpp;../tests/Build-GraphicsCheck.ps1"
+          Outputs="$(ProbeDir)\GraphicsCheck-x86.exe;$(ProbeDir)\GraphicsCheck-x64.exe">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\tests\Build-GraphicsCheck.ps1&quot; -OutputFolder &quot;$(ProbeDir)&quot;" />
+  </Target>
+</Project>

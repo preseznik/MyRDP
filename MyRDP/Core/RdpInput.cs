@@ -1,0 +1,59 @@
+using System.Windows.Forms;
+
+namespace MyRDP;
+
+internal static class WindowsKeyData
+{
+    // IMsRdpClientNonScriptable.SendKeys takes WM_KEYDOWN/UP lParam data.
+    public static int Encode(int key, bool up)
+    {
+        if (key is not (0x5B or 0x5C)) throw new ArgumentOutOfRangeException(nameof(key));
+        return (key << 16) | 0x01000001 | (up ? unchecked((int)0xC0000000) : 0);
+    }
+}
+
+// Only a chord pressed and released in this desktop may release it.
+// Track modifiers, never the characters typed. Right Alt can generate Ctrl (AltGr).
+internal sealed class RdpEscape
+{
+    private bool ctrl, alt, other, armed;
+
+    public void Reset() => ctrl = alt = other = armed = false;
+
+    public bool Change(Keys key, bool down, bool extended)
+    {
+        if (key is Keys.ControlKey or Keys.LControlKey or Keys.RControlKey) ctrl = down;
+        else if (key == Keys.LMenu || key == Keys.Menu && !extended) alt = down;
+        else
+        {
+            if (down || ctrl || alt) armed = false;
+            other = down;
+            return false;
+        }
+        if (down && ctrl && alt && !other) armed = true;
+        if (ctrl || alt) return false;
+        bool release = armed;
+        armed = false;
+        return release;
+    }
+}
+
+internal enum DesktopMode { Resize, Fit, Native, Fixed720, Fixed1080, Fixed1440 }
+
+internal readonly record struct DesktopSize(int Width, int Height, int Scale)
+{
+    public static DesktopSize? Fixed(DesktopMode mode) => mode switch
+    {
+        DesktopMode.Fixed720 => new(1280, 720, 100),
+        DesktopMode.Fixed1080 => new(1920, 1080, 100),
+        DesktopMode.Fixed1440 => new(2560, 1440, 100),
+        _ => null
+    };
+
+    public static DesktopSize FromPixels(int width, int height, double scale) =>
+        new(Math.Clamp(width, 800, 8192) & ~1, Math.Clamp(height, 600, 8192),
+            Math.Clamp((int)Math.Round(scale * 100), 100, 500));
+
+    public uint Millimeters(int pixels) => (uint)Math.Round(pixels * 25.4 * 100 / (96 * Scale));
+    public uint DeviceScale => Scale >= 180 ? 180u : Scale >= 140 ? 140u : 100u;
+}

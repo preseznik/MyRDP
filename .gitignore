@@ -1,0 +1,24 @@
+**/bin/
+**/obj/
+.cli/
+node_modules/
+artifacts/
+__pycache__/
+.vs/
+*.user
+*.pfx
+*.rdp
+*.key
+*.pem
+*.p12
+*.snk
+*.log
+.env
+.env.*
+*.pub
+*.dat
+TerminalCache/
+servers.json*
+workspace.json*
+known-hosts.json*
+NVIDIA Corporation/

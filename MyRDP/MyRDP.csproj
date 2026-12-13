@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>true</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>MyRDP.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.11.0</Version>
+    <AxImp>$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\AxImp.exe</AxImp>
+    <AxImp Condition="!Exists('$(AxImp)')">$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\AxImp.exe</AxImp>
+    <InteropDir>$(MSBuildProjectDirectory)\obj\interop</InteropDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="MyRDP.ico" CopyToOutputDirectory="PreserveNewest"/>
+    <EmbeddedResource Include="ConsoleSetup.ps1" LogicalName="ConsoleSetup.ps1"/>
+    <Content Include="Terminal\index.html;Terminal\console.js" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Terminal\node_modules\@xterm\xterm\lib\xterm.js;Terminal\node_modules\@xterm\xterm\css\xterm.css;Terminal\node_modules\@xterm\addon-fit\lib\addon-fit.js" Link="Terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Terminal\node_modules\@xterm\xterm\LICENSE" Link="Terminal\LICENSE-xterm" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Terminal\node_modules\@xterm\addon-fit\LICENSE" Link="Terminal\LICENSE-fit" CopyToOutputDirectory="PreserveNewest"/>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" PrivateAssets="all" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Reference Include="MSTSCLib" HintPath="$(InteropDir)\MSTSCLib.dll" />
+    <Reference Include="AxMSTSCLib" HintPath="$(InteropDir)\AxMSTSCLib.dll" />
+  </ItemGroup>
+  <Target Name="CheckTerminal" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('Terminal\node_modules\@xterm\xterm\lib\xterm.js')" Text="Run npm ci --prefix MyRDP/Terminal --ignore-scripts from the repository root."/>
+  </Target>
+  <Target Name="BuildCompanion" AfterTargets="Build">
+    <MSBuild Projects="../Companion/MyRDP.Companion.csproj" Targets="Build"
+             RemoveProperties="RuntimeIdentifier;TargetFramework;SelfContained;PublishDir"
+             Properties="Configuration=$(Configuration);OutputPath=$(TargetDir)Companion\;AppendTargetFrameworkToOutputPath=false" />
+    <Copy SourceFiles="../Companion/obj/graphics/LanMedia.dll" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true"/>
+  </Target>
+  <!-- The unpackaged WinUI targets only copy these into the build directory. -->
+  <Target Name="PublishWinUIResources" AfterTargets="Publish">
+    <Copy SourceFiles="$(TargetDir)App.xbf;$(TargetDir)MainWindow.xbf;$(TargetDir)$(AssemblyName).pri;$(TargetDir)LanMedia.dll"
+          DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true"/>
+  </Target>
+  <Target Name="ImportRdpControl" BeforeTargets="ResolveAssemblyReferences"
+          Inputs="$(SystemRoot)\System32\mstscax.dll" Outputs="$(InteropDir)\AxMSTSCLib.dll;$(InteropDir)\MSTSCLib.dll">
+    <MakeDir Directories="$(InteropDir)" />
+    <Exec WorkingDirectory="$(InteropDir)" Command="&quot;$(AxImp)&quot; &quot;$(SystemRoot)\System32\mstscax.dll&quot;" />
+  </Target>
+</Project>

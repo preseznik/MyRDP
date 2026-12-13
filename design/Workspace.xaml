@@ -1,0 +1,44 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="1200" Height="754" Background="#F3F6FB" TextElement.FontFamily="Segoe UI" TextElement.FontSize="15" TextElement.Foreground="#17283D">
+<Border.Resources><Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style></Border.Resources>
+<DockPanel>
+<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="58">
+<Border Background="#1367CC" CornerRadius="7" Padding="8" Margin="20,12,10,12"><TextBlock FontFamily="Segoe MDL2 Assets" Foreground="White" Text="&#xE7F4;" FontSize="18"/></Border>
+<TextBlock FontWeight="SemiBold" Text="MyRDP" Width="135"/>
+<Border Background="White" CornerRadius="8,8,0,0" Padding="24,0" Margin="0,10,4,0"><TextBlock FontWeight="SemiBold" Text="Connections"/></Border>
+<TextBlock Text="   +   Quick connect" Foreground="#445B75" Width="690"/>
+<TextBlock Text="─        □         ×" FontSize="17"/></StackPanel>
+<Border DockPanel.Dock="Bottom" Padding="22,10"><TextBlock Foreground="#4D617B" FontSize="13" Text="0 active sessions         ·         Vault locked"/></Border>
+<StackPanel DockPanel.Dock="Left" Width="205" Margin="0,24,0,0">
+<TextBlock Text="LIBRARY" Margin="24,0,0,14" FontWeight="SemiBold" Foreground="#5C7089" FontSize="12"/>
+<Border Background="#DBE9FC" Margin="10,0" CornerRadius="7" Padding="14,11"><TextBlock Text="All connections" Foreground="#1459AD" FontWeight="SemiBold"/></Border>
+<TextBlock Text="Favorites" Margin="24,14"/><TextBlock Text="Active sessions" Margin="24,4"/>
+<TextBlock Text="GROUPS" Margin="24,38,0,8" FontWeight="SemiBold" Foreground="#5C7089" FontSize="12"/>
+<TextBlock Text="Lab" Margin="24,12"/><TextBlock Text="Office" Margin="24,8"/><TextBlock Text="Studio" Margin="24,12"/>
+<TextBlock Text="Vault settings" Margin="24,210,0,0"/>
+</StackPanel>
+<Border Background="White" CornerRadius="0,10,10,10" Margin="0,0,16,0">
+<DockPanel>
+<Border DockPanel.Dock="Right" BorderThickness="1,0,0,0" BorderBrush="#E0E6F0" Width="310" Padding="24,34">
+<StackPanel>
+<TextBlock Text="&#xE7F4;" FontSize="36" Foreground="#196DD5" FontFamily="Segoe MDL2 Assets"/>
+<TextBlock Text="Design workstation" FontSize="23" FontWeight="SemiBold" Margin="0,20,0,5"/>
+<TextBlock Text="Remote Desktop" Foreground="#536880"/>
+<Separator Margin="0,25"/>
+<TextBlock Text="Address" Foreground="#536880"/><TextBlock Text="design-01.lab" Margin="0,5,0,18"/>
+<TextBlock Text="Port" Foreground="#536880"/><TextBlock Text="3389" Margin="0,5,0,18"/>
+<TextBlock Text="Credentials" Foreground="#536880"/><TextBlock Text="Ask when connecting" Margin="0,5,0,18"/>
+<TextBlock Text="Local resources" Foreground="#536880"/><TextBlock Text="None shared" Margin="0,5,0,30"/>
+<Border Background="#1164C4" CornerRadius="6" Padding="12"><TextBlock Text="Connect" HorizontalAlignment="Center" Foreground="White" FontWeight="SemiBold"/></Border>
+<TextBlock Text="Edit connection" HorizontalAlignment="Center" Margin="0,18" Foreground="#1459AD"/>
+</StackPanel></Border>
+<StackPanel Margin="28,30">
+<DockPanel><Border DockPanel.Dock="Right" CornerRadius="6" Background="#1164C4" Padding="18,10"><TextBlock Text="+  Add server" Foreground="White" FontWeight="SemiBold"/></Border><TextBlock Text="All connections" FontSize="29" FontWeight="SemiBold"/></DockPanel>
+<Border CornerRadius="6" Padding="14,10" BorderBrush="#C8D3E3" BorderThickness="1" Margin="0,24"><TextBlock Text="Search servers, addresses or groups" Foreground="#60728B"/></Border>
+<StackPanel Orientation="Horizontal" Margin="58,0,0,8"><TextBlock Text="Server" Width="206"/><TextBlock Text="Protocol" Width="110"/><TextBlock Text="Group"/></StackPanel>
+<Border Background="#E7F1FF" CornerRadius="7" Padding="16,14" Margin="0,3"><StackPanel Orientation="Horizontal"><TextBlock Width="42" FontFamily="Segoe MDL2 Assets" Foreground="#1567CF" FontSize="20" Text="&#xE7F4;"/><StackPanel Width="206"><TextBlock FontWeight="SemiBold" Text="Design workstation"/><TextBlock Foreground="#526479" FontSize="13" Text="design-01.lab"/></StackPanel><TextBlock Width="110" Text="RDP"/><TextBlock Width="100" Text="Studio"/><TextBlock Text="★" Foreground="#BC7100"/></StackPanel></Border>
+<Border Background="White" CornerRadius="7" Padding="16,14" Margin="0,3"><StackPanel Orientation="Horizontal"><TextBlock Width="42" FontFamily="Segoe MDL2 Assets" Foreground="#1567CF" FontSize="20" Text="&#xE756;"/><StackPanel Width="206"><TextBlock FontWeight="SemiBold" Text="Build server"/><TextBlock Foreground="#526479" FontSize="13" Text="build-02.lab"/></StackPanel><TextBlock Width="110" Text="SSH"/><TextBlock Width="100" Text="Studio"/><TextBlock Text="★" Foreground="#BC7100"/></StackPanel></Border>
+<Border Background="White" CornerRadius="7" Padding="16,14" Margin="0,3"><StackPanel Orientation="Horizontal"><TextBlock Width="42" FontFamily="Segoe MDL2 Assets" Foreground="#1567CF" FontSize="20" Text="&#xE7F4;"/><StackPanel Width="206"><TextBlock FontWeight="SemiBold" Text="File server"/><TextBlock Foreground="#526479" FontSize="13" Text="files.office"/></StackPanel><TextBlock Width="110" Text="RDP"/><TextBlock Width="100" Text="Office"/><TextBlock Text="" Foreground="#BC7100"/></StackPanel></Border>
+<Border Background="White" CornerRadius="7" Padding="16,14" Margin="0,3"><StackPanel Orientation="Horizontal"><TextBlock Width="42" FontFamily="Segoe MDL2 Assets" Foreground="#1567CF" FontSize="20" Text="&#xE756;"/><StackPanel Width="206"><TextBlock FontWeight="SemiBold" Text="Staging"/><TextBlock Foreground="#526479" FontSize="13" Text="stage-01.lab"/></StackPanel><TextBlock Width="110" Text="SSH"/><TextBlock Width="100" Text="Lab"/><TextBlock Text="" Foreground="#BC7100"/></StackPanel></Border>
+<Border Background="White" CornerRadius="7" Padding="16,14" Margin="0,3"><StackPanel Orientation="Horizontal"><TextBlock Width="42" FontFamily="Segoe MDL2 Assets" Foreground="#1567CF" FontSize="20" Text="&#xE7F4;"/><StackPanel Width="206"><TextBlock FontWeight="SemiBold" Text="Test desktop"/><TextBlock Foreground="#526479" FontSize="13" Text="win11.lab"/></StackPanel><TextBlock Width="110" Text="RDP"/><TextBlock Width="100" Text="Lab"/><TextBlock Text="" Foreground="#BC7100"/></StackPanel></Border>
+</StackPanel></DockPanel></Border>
+</DockPanel></Border>
