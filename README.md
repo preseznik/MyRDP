@@ -9,7 +9,7 @@ Windows x64 desktop client built with C# and WinUI 3. Windows supplies the Remot
 - MyRDP checks [GitHub Releases](https://github.com/preseznik/MyRDP/releases) on startup by default. Change this in **Settings** or select **Check for updates** there. Checks use the public GitHub API without account credentials. A private repository or draft-only release has no public update feed.
 - Close your session tabs and select **Download and install**. MyRDP verifies the release signature against a built-in public key, then checks the URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
 
-For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.11.1` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
+For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.11.2` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
 - Windows **Installed apps** removes the installed client. Profiles, vault data, pairings and preferences remain under `%LOCALAPPDATA%\MyRDP`.
 
 ## First connection
@@ -30,7 +30,8 @@ Use Alt to show access keys for Add, Search and Quick connect. A session tab sho
 - Open the **Settings** gear at the top right. **System** follows Windows. Choose **Light** or **Dark** to override it, select a Windows or custom accent, and adjust density and text size. Changes preview immediately. **Save** remembers them on this PC and **Cancel** restores the previous appearance. Companion uses the host's Windows theme when its windows open.
 - Point to any session icon for its action. The chevron collapses or expands the toolbar across tabs. The input status stays visible. On narrower windows, use the wrench for **Tools** and the gear beside the LAN controls for **Stream**.
 - RDP shows a link rating from 1 to 4 when [Windows reports a connection speed](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-onnetworkstatuschanged). LAN shows the codec, picture rate, capture method and input state. Hover over the status line for the full text. Toggle sound and gamepad mapping directly in the LAN toolbar when available.
-- In full screen, move the pointer to the top center for **Win** and **Exit full screen**. LAN also offers **Stream**, which restores the tab before opening settings. **Ctrl+left Alt** still releases input and exits full screen.
+- While controlling a full-screen RDP or LAN console session, **left Alt+Tab** switches apps on the remote PC and **Win+Tab** opens its Task View. If another local window takes focus, input pauses. Returning to MyRDP keeps the session full screen.
+- In full screen, move the pointer to the top center for **Win** and **Exit full screen**. LAN also offers **Stream**, which restores the tab before opening settings. Press and release **Ctrl+left Alt** to release input and exit full screen.
 
 Select **Previews** next to Quick connect to expand the session strip. Click a thumbnail to switch tabs. MyRDP requests new pictures roughly every two seconds while expanded. A hidden or accelerated desktop may keep its last available picture. Check the timestamp. Collapsing the strip or locking Windows clears the thumbnails.
 
@@ -60,7 +61,7 @@ Windows encrypts saved passwords for this account. Hello verifies you inside MyR
 
 ## RDP keyboard and display
 
-- Click the desktop or select **Focus desktop** to use remote shortcuts. **Win** requests the remote Start menu directly. The local Windows-key filter is active only for a focused, signed-in RDP desktop and only redirects the two Windows keys. Use Ctrl+Alt+End for the remote Windows security screen.
+- Click the desktop or select **Focus desktop** to use remote shortcuts. **Win** requests the remote Start menu directly. MyRDP routes both Windows keys to the focused, signed-in desktop. Use Ctrl+Alt+End for the remote Windows security screen.
 - Press **Ctrl+left Alt** together and release both without pressing a third key to return to the local workspace. This also leaves full screen. Full screen requires a foreground RDP desktop with working keyboard capture and release. Right Alt remains available for AltGr. Ctrl+Alt+Left is an alternate release shortcut. Press Enter on **Focus desktop** to return to the session.
 - **Display** defaults to requesting a new remote resolution after resizing stops. Choose **Fit** to keep the current resolution and scale the image or **Actual pixels** for 1:1. Select **Full screen** to use a specific monitor. The workspace stays in place when you return.
 - After sign-in, the Windows control can attempt to recover an interrupted network connection up to three times. Use **Cancel** to close the session. Identity and sign-in failures require manual action.
@@ -263,11 +264,22 @@ $env:PYTHONPATH = "$PWD\artifacts\python"
 python .\tests\loopback.py .\artifacts\verify\local1\MyRDP.exe
 ```
 
-For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.11.1 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.11.1` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
+For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.11.2 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.11.2` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
 
 Use the stable release tag `v<major>.<minor>.<patch>` and keep the asset name `MyRDP-Setup-x64.exe`. The updater uses [GitHub’s latest published stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and the [asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Drafts and prereleases do not trigger updates.
 
-Upload the three downloads and the two checksum files together. The release builder signs the exact checksum bytes including the release version with RSA-PSS and SHA-256. It opens the local Windows CNG key named `MyRDP.Release.1` by default. Keep the signing account secure. Losing that key before shipping a successor requires a manually verified update. For planned rotation, ship both public keys in `installer/release-keys.txt` first, then use `-SigningKey` for the successor. Each line contains a Base64 SubjectPublicKeyInfo.
+Upload the three downloads and the two checksum files together. The release builder signs the exact checksum bytes including the release version with RSA-PSS and SHA-256. It opens the local Windows CNG key named `MyRDP.Release.1` by default.
+
+### Signing key recovery
+
+The Windows signing key is non-exportable. Keep a second, independent recovery key offline. Only public keys belong in `installer/release-keys.txt`, one Base64 SubjectPublicKeyInfo per line.
+
+1. For initial enrollment or a planned replacement, run `pwsh -STA -File .\installer\New-RecoveryKey.ps1` from a trusted checkout using PowerShell 7.6 or later. Each run creates a new key. Use a unique passphrase and save the encrypted PKCS#8 file on removable storage outside the checkout. The tool reopens the file and tests a signature before appending the public key. Keep a second offline copy and store the passphrase separately. Anyone with both can authorize releases.
+2. Build with the current Windows key and both public keys embedded. Preserve the signed installer, checksum file, signature and trusted public keys off this PC. Clients must install this build before they can accept a recovery signature. Version 0.11.1 trusts only the original key. If the PC is lost, those clients can verify and install the preserved build first. Without a trusted transition build they need a manually verified reinstall.
+3. After loss, use a trusted replacement PC. Generate a new non-exportable Windows signing key and replace the lost public key in the list, retaining the recovery public key. Build that transition release with `.\package.ps1 -Label <version> -Installer -RecoveryKeyFile <path-to-backup.p8>`. Enter the passphrase at the masked prompt. Verify the release against the previous trusted public keys with `Verify-Release.ps1`, then disconnect the backup drive.
+4. Sign later releases with `-SigningKey <new-Windows-key-name>`. Keep the recovery-signed release available for clients that missed the transition. A second trusted key provides continuity after loss. It cannot revoke a compromised signer on existing installations.
+
+Run `.\tests\Test-RecoveryKey.ps1` to test recovery with a disposable key.
 
 Normal builds exclude the UI test harness. Only use `-p:SmokeTests=true` in a separate test directory. Packaging checks the runtime, Companion fingerprint, trusted keys and a SHA-256 fingerprint of sorted relative file names. When dependencies change, review every added or removed path before updating `installer/Test-Payload.ps1`.
 

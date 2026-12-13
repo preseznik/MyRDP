@@ -258,6 +258,7 @@ public sealed partial class MainWindow
         var dropOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoreOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var shortcut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var switched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sendVideo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sendBlank = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         string? sample = Environment.GetEnvironmentVariable("MYRDP_TEST_VIDEO");
@@ -378,9 +379,24 @@ public sealed partial class MainWindow
                 restored.Flags |= CaptureFlags.DisplayChanged | CaptureFlags.Opened;
                 await ssl.WriteAsync(default(StreamHeader).Encode(first.Length, CaptureSource.DXGI, restored), limit.Token);
                 await ssl.WriteAsync(first, limit.Token);
+                bool hardware = await ReadCredit();
+                foreach (var expected in new ShareMessage[] {
+                    new(ShareEvent.KeyDown, 0x38), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
+                    new(ShareEvent.KeyUp, 0x38), new(ShareEvent.Release),
+                    new(ShareEvent.KeyDown, 0x5B, 1), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
+                    new(ShareEvent.KeyUp, 0x5B, 1) })
+                {
+                    await ssl.ReadExactlyAsync(data, limit.Token);
+                    if (!data.SequenceEqual(expected.Encode())) throw new InvalidDataException("Unexpected full-screen shortcut input.");
+                }
+                switched.SetResult();
                 if (sample == null) { await stop.Task.WaitAsync(limit.Token); return; }
                 await sendVideo.Task.WaitAsync(limit.Token);
-                while (!await ReadCredit()) await ssl.WriteAsync(default(StreamHeader).Encode(0, CaptureSource.GDI, sampleInfo), limit.Token);
+                while (!hardware)
+                {
+                    await ssl.WriteAsync(default(StreamHeader).Encode(0, CaptureSource.GDI, sampleInfo), limit.Token);
+                    hardware = await ReadCredit();
+                }
                 var frame = File.ReadAllBytes(sample);
                 await ssl.WriteAsync(new StreamHeader(1280, 720, 0).Encode(frame.Length, CaptureSource.GDI, sampleInfo), limit.Token);
                 await ssl.WriteAsync(frame, limit.Token);
@@ -535,12 +551,35 @@ public sealed partial class MainWindow
             check(live.Cell.Parent == Root && live.Cell.ActualWidth >= Root.ActualWidth - 1 && live.Cell.Background != null,
                 "LAN picture expands beyond tab chrome");
             await Capture("lan-fullscreen");
+            void Switch(int modifier)
+            {
+                desktop.SendShortcut(modifier, false);
+                desktop.SendShortcut(9, false);
+                desktop.SendShortcut(9, true);
+                desktop.SendShortcut(modifier, true);
+            }
+            Switch((int)System.Windows.Forms.Keys.LMenu);
+            desktop.WindowActive(false);
+            Switch((int)System.Windows.Forms.Keys.RWin); // must be ignored
+            check(live.Cell.Parent == Root && !live.Indicator.Text.Contains("Remote input"),
+                "Losing focus suspends console input without leaving full screen");
+            desktop.WindowActive(true);
+            check(live.Cell.Parent == Root && live.Indicator.Text.Contains("Remote input"),
+                "Returning to the full-screen console restores input");
+            Switch((int)System.Windows.Forms.Keys.LWin);
+            await Task.WhenAny(fixture, switched.Task).WaitAsync(limit.Token);
+            if (fixture.IsFaulted) await fixture;
+            check(switched.Task.IsCompletedSuccessfully, "LAN peer receives Alt+Tab, release and Win+Tab with no background input");
             Invoke(FindButton(live.Cell, "Show controls")!);
             await Task.Delay(150);
             await Capture("lan-overlay");
             Invoke(FindButton(live.Cell, "Exit full screen")!);
             await Task.Delay(150);
             check(live.Cell.Parent == panel && live.State.Phase == Phase.Connected, "Release restores the LAN tab without reconnecting");
+            desktop.WindowActive(false);
+            desktop.WindowActive(true);
+            check(live.Cell.Parent == panel && !live.Indicator.Text.Contains("Remote input"),
+                "Explicit exit stays windowed and leaves input local on activation");
             if (sample != null)
             {
                 sendVideo.SetResult();

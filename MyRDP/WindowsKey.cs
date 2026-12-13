@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace MyRDP;
 
-// Windows can open local Start before an embedded control receives a key message.
-// Route only VK_LWIN/VK_RWIN while the signed-in desktop is the foreground window.
+// Windows handles task switching before an embedded desktop gets a normal
+// key message. Scope the filter to the foreground desktop and its lifetime.
 internal sealed class WindowsKey
 {
     private delegate nint Filter(int code, nint message, nint data);
@@ -11,25 +12,35 @@ internal sealed class WindowsKey
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(nint hook);
     [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
     [DllImport("kernel32.dll")] private static extern nint GetModuleHandleW(nint name);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 
-    private readonly DesktopWindow host;
+    private readonly nint window;
+    private readonly Action<Action> post;
+    private readonly bool console;
+    private readonly SwitchKeys switches = new();
     private readonly Action<int, bool> send;
     private readonly Filter filter;
     private nint hook;
     private int generation;
-    private int held;
+    private readonly HashSet<int> held = [];
+    internal bool FullScreen { get; set; }
     internal bool Active => hook != 0;
 
     public WindowsKey(DesktopWindow host, Action<int, bool> send)
+        : this(host.Handle, action => host.BeginInvoke(action), send, false) { }
+
+    internal WindowsKey(nint window, Action<Action> post, Action<int, bool> send, bool console)
     {
-        this.host = host;
+        this.window = window;
+        this.post = post;
+        this.console = console;
         this.send = send;
         filter = OnKey;
     }
 
     public void Start()
     {
-        if (!Active && host.IsForeground && host.Listening) hook = SetWindowsHookExW(13, filter, GetModuleHandleW(0), 0);
+        if (!Active && IsForeground) hook = SetWindowsHookExW(13, filter, GetModuleHandleW(0), 0);
     }
 
     public void Stop()
@@ -38,8 +49,9 @@ internal sealed class WindowsKey
         UnhookWindowsHookEx(hook);
         hook = 0;
         generation++;
-        if (held != 0) send(held, true);
-        held = 0;
+        switches.Reset();
+        foreach (var key in held.Order().ToArray()) send(key, true); // Tab before its modifiers
+        held.Clear();
     }
 
     private nint OnKey(int code, nint message, nint data)
@@ -49,18 +61,18 @@ internal sealed class WindowsKey
         return CallNextHookEx(hook, code, message, data);
     }
 
-    internal bool Foreground => Active && host.IsForeground;
+    internal bool IsForeground => window == GetForegroundWindow();
+    internal bool Foreground => Active && IsForeground;
 
     internal bool Route(int key, bool up)
     {
-        if (key is not (0x5B or 0x5C) || !Foreground) return false;
+        if (!Foreground || !switches.Route((Keys)key, up, FullScreen, console)) return false;
         int current = generation;
         // Keep COM work out of the system callback. A hidden or replaced tab drops queued input.
-        host.BeginInvoke(() =>
+        post(() =>
         {
             if (generation != current || !Foreground) return;
-            if (up ? held != key : held != 0) return;
-            held = up ? 0 : key;
+            if (up ? !held.Remove(key) : !held.Add(key)) return;
             send(key, up);
         });
         return true;

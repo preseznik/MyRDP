@@ -1,9 +1,12 @@
 # Run from a normal Windows PowerShell 7 session after npm ci and dotnet restore.
 [CmdletBinding()]
 param([string]$Label = (Get-Date -Format 'yyyyMMdd-HHmmss'), [switch]$Installer, [string]$IsccPath,
-    [string]$SigningKey = 'MyRDP.Release.1')
+    [string]$SigningKey = 'MyRDP.Release.1', [string]$RecoveryKeyFile)
 
 $ErrorActionPreference = 'Stop'
+if ($RecoveryKeyFile -and (!$Installer -or $PSBoundParameters.ContainsKey('SigningKey'))) {
+    throw 'Use -RecoveryKeyFile with -Installer instead of -SigningKey.'
+}
 if ($Label -notmatch '^[A-Za-z0-9._-]+$') { throw 'Invalid build label.' }
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 $folder = Join-Path $artifacts "MyRDP-$Label-win-x64"
@@ -12,7 +15,10 @@ if ($Installer) {
     if ($Label -notmatch '^\d+\.\d+\.\d+$' -or (Test-Path -LiteralPath (Join-Path $artifacts "release\$Label"))) {
         throw 'Use a fresh three-part release version.'
     }
-    if (![Security.Cryptography.CngKey]::Exists($SigningKey)) { throw 'Release signing key unavailable.' }
+    if ($RecoveryKeyFile) {
+        . "$PSScriptRoot\installer\RecoveryKey.ps1"
+        $RecoveryKeyFile = (Resolve-Path -LiteralPath $RecoveryKeyFile).Path
+    } elseif (![Security.Cryptography.CngKey]::Exists($SigningKey)) { throw 'Release signing key unavailable.' }
     if (!$IsccPath) {
         $IsccPath = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe", ([Environment]::GetFolderPath('ProgramFilesX86') + '\Inno Setup 6\ISCC.exe')) |
@@ -63,9 +69,15 @@ if ($Installer) {
     $manifest = Join-Path $release.FullName 'SHA256SUMS.txt'
     $lines = @("# MyRDP $Label") + @($hashes | ForEach-Object { $_.Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($_.Path) })
     Set-Content -LiteralPath $manifest -Value $lines -Encoding ascii
-    $key = [Security.Cryptography.CngKey]::Open($SigningKey)
-    $rsa = [Security.Cryptography.RSACng]::new($key)
+    $key = $null
+    $rsa = $null
     try {
+        if ($RecoveryKeyFile) {
+            $rsa = Read-MyRdpRecoveryKey $RecoveryKeyFile
+        } else {
+            $key = [Security.Cryptography.CngKey]::Open($SigningKey)
+            $rsa = [Security.Cryptography.RSACng]::new($key)
+        }
         $pins = Get-Content -LiteralPath "$PSScriptRoot\installer\release-keys.txt"
         if ($pins -cnotcontains [Convert]::ToBase64String($rsa.ExportSubjectPublicKeyInfo())) {
             throw 'The signing key does not match the embedded public keys.'
@@ -73,6 +85,9 @@ if ($Installer) {
         $sig = $rsa.SignData([IO.File]::ReadAllBytes($manifest), [Security.Cryptography.HashAlgorithmName]::SHA256,
             [Security.Cryptography.RSASignaturePadding]::Pss)
         [IO.File]::WriteAllBytes("$manifest.sig", $sig)
-    } finally { $rsa.Dispose(); $key.Dispose() }
+    } finally {
+        if ($rsa) { $rsa.Dispose() }
+        if ($key) { $key.Dispose() }
+    }
     $hashes | Format-Table Path,Hash
 }

@@ -14,6 +14,7 @@ internal sealed partial class RdpSurface : IConnection
 {
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref System.Drawing.Point point);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
     private sealed class Owner(nint handle) : Forms.IWin32Window
     {
@@ -63,13 +64,12 @@ internal sealed partial class RdpSurface : IConnection
         _ = host.Handle;
         ((ISupportInitialize)Client).EndInit();
         _ = Client.Handle;
-        windowsKey = new(host, SendWindowsKey);
+        windowsKey = new(host, SendShortcutKey);
         host.ReleaseFocus += ReturnToHost;
         host.FocusChanged += active =>
         {
             if (active && visible && signedIn && !reconnecting && !disposed) windowsKey.Start();
             else windowsKey.Stop();
-            if (!active && !disposed && fullScreen != null) ExitFullScreen();
             if (!disposed) KeyboardChanged?.Invoke(active);
             if (active && signedIn && !windowsKey.Active)
                 KeyboardWarning?.Invoke("Use the Win button to send the Windows key.");
@@ -102,21 +102,32 @@ internal sealed partial class RdpSurface : IConnection
         host.Activate();
         Client.Focus();
         host.ListenInForeground();
-        if (Client.ContainsFocus) windowsKey.Start();
+        if (Client.ContainsFocus && host.Listening) windowsKey.Start();
     }
 
-    private void SendWindowsKey(int key, bool up)
+    internal void OwnerActivated()
+    {
+        // Alt+Tab can activate the WinUI owner instead of the owned desktop.
+        // Only transfer focus if the owner is still in front after activation.
+        if (fullScreen == null) return;
+        window.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (fullScreen != null && !disposed && GetForegroundWindow() == owner.Handle) FocusDesktop();
+        });
+    }
+
+    private void SendShortcutKey(int key, bool up)
     {
         if (disposed || !signedIn || reconnecting) return;
-        int data = WindowsKeyData.Encode(key, up);
         try
         {
+            int data = key == (int)Forms.Keys.Tab ? RemoteKeys.Data(Forms.Keys.Tab, up) : WindowsKeyData.Encode(key, up);
             var input = (IMsRdpClientNonScriptable)Client.GetOcx()!;
             input.SendKeys(1, ref up, ref data);
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException or FormatException)
         {
-            KeyboardWarning?.Invoke("Windows key unavailable. Try the Win button.");
+            KeyboardWarning?.Invoke("Could not send this shortcut to the remote desktop.");
         }
     }
 
@@ -127,8 +138,8 @@ internal sealed partial class RdpSurface : IConnection
         try { Client.SendRemoteAction(RemoteSessionActionType.RemoteSessionActionStartScreen); }
         catch (Exception ex) when (ex is COMException or NotSupportedException or InvalidOperationException)
         {
-            SendWindowsKey(0x5B, false);
-            SendWindowsKey(0x5B, true);
+            SendShortcutKey(0x5B, false);
+            SendShortcutKey(0x5B, true);
         }
     }
 
@@ -141,6 +152,7 @@ internal sealed partial class RdpSurface : IConnection
         if (disposed || cell == null || !KeyboardEngaged)
             throw new InvalidOperationException("MyRDP could not capture the keyboard. Activate the desktop and try full screen again.");
         fullScreen = bounds;
+        windowsKey.FullScreen = true;
         Arrange(cell);
         ShowFullScreenBar();
         FocusDesktop();
@@ -155,6 +167,7 @@ internal sealed partial class RdpSurface : IConnection
     {
         if (fullScreen == null) return;
         fullScreen = null;
+        windowsKey.FullScreen = false;
         fullScreenBar?.Dispose();
         fullScreenBar = null;
         if (cell != null) Arrange(cell);
@@ -279,7 +292,7 @@ internal sealed partial class RdpSurface : IConnection
             if (visible && host.ContainsFocus)
             {
                 host.ListenInForeground();
-                windowsKey.Start();
+                if (host.Listening) windowsKey.Start();
             }
             requestedSize = null;
             ScheduleResize();
@@ -398,6 +411,7 @@ internal sealed partial class RdpSurface : IConnection
         {
             windowsKey.Stop();
             fullScreen = null;
+            windowsKey.FullScreen = false;
             fullScreenBar?.Dispose();
             fullScreenBar = null;
         }

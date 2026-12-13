@@ -2,6 +2,42 @@ using System.Windows.Forms;
 
 namespace MyRDP;
 
+// Only capture Tab if the switching modifier was pressed in this foreground
+// session. Keep its matching key-up even when the modifier is released first.
+internal sealed class SwitchKeys
+{
+    private bool leftWin, rightWin, leftAlt, tab;
+
+    internal void Reset() => leftWin = rightWin = leftAlt = tab = false;
+
+    internal bool Route(Keys key, bool up, bool fullScreen, bool console)
+    {
+        switch (key)
+        {
+            case Keys.LWin when !up || leftWin: leftWin = !up; return true;
+            case Keys.RWin when !up || rightWin: rightWin = !up; return true;
+            case Keys.LMenu:
+                // RDP handles Alt natively. The LAN canvas needs the scan code.
+                if (up && !leftAlt) return false;
+                leftAlt = !up;
+                return console && fullScreen;
+            case Keys.Tab:
+                if (!tab && (up || !fullScreen || !(leftAlt || leftWin || rightWin))) return false;
+                tab = !up;
+                return true;
+            default: return false;
+        }
+    }
+
+    internal static (int Scan, bool Extended) ConsoleKey(Keys key) => key switch
+    {
+        Keys.LWin or Keys.RWin => ((int)key, true),
+        Keys.LMenu => (0x38, false),
+        Keys.Tab => (0x0F, false),
+        _ => throw new ArgumentOutOfRangeException(nameof(key))
+    };
+}
+
 internal static class WindowsKeyData
 {
     // IMsRdpClientNonScriptable.SendKeys takes WM_KEYDOWN/UP lParam data.

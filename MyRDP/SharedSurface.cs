@@ -32,6 +32,8 @@ internal sealed class SharedSurface : IConnection
     private readonly Stopwatch blankVideo = new();
     private string videoNotice = "";
     private Action? exitFullScreen;
+    private readonly WindowsKey shortcuts;
+    private bool Active => App.BackgroundSmoke || shortcuts.IsForeground;
     private LanPlayback? playback;
     private ShareViewer viewer = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform };
@@ -87,13 +89,15 @@ internal sealed class SharedSurface : IConnection
     internal string Statistics => string.Join(" · ", new[] { codec, rate, CaptureLabel, PictureNotice, HostLabel, videoNotice, playback?.SoundStatus, padStatus }
         .Where(value => !string.IsNullOrEmpty(value)));
 
-    public SharedSurface(Server target, Action<Status> report, Action<string> hint, LanLog log)
+    public SharedSurface(nint window, Server target, Action<Status> report, Action<string> hint, LanLog log)
     {
         this.target = target;
         this.report = report;
         this.hint = hint;
         this.log = log;
         pad = new(packet => viewer.Input(packet));
+        shortcuts = new WindowsKey(window, action => canvas.DispatcherQueue.TryEnqueue(() => action()),
+            SendShortcut, console: true) { FullScreen = true };
         stats.Tick += (_, _) =>
         {
             double elapsed = sample.Elapsed.TotalSeconds;
@@ -169,9 +173,31 @@ internal sealed class SharedSurface : IConnection
         if (!canvas.Focus(FocusState.Programmatic) && !App.BackgroundSmoke)
             throw new InvalidOperationException("Click the console and try full screen again.");
         exitFullScreen = exit;
-        engaged = CanControl;
-        UpdateHint();
+        Engage();
+    }
+
+    private void Engage()
+    {
+        engaged = Active && visible && CanControl;
+        if (engaged && exitFullScreen != null && !App.BackgroundSmoke) shortcuts.Start();
         if (gamepad && engaged) poll.Start();
+        UpdateHint();
+    }
+
+    internal void WindowActive(bool foreground)
+    {
+        if (!foreground) SuspendInput();
+        else if (!disposed && visible && exitFullScreen != null &&
+            (canvas.Focus(FocusState.Programmatic) || App.BackgroundSmoke)) Engage();
+    }
+
+    internal void SendShortcut(int key, bool up)
+    {
+        if (!engaged || !visible || !CanControl || exitFullScreen == null) return;
+        var vk = (Keys)key;
+        var (scan, extended) = SwitchKeys.ConsoleKey(vk);
+        if (escape.Change(vk, !up, extended)) { Release(); return; }
+        pad.Key(scan, extended, !up);
     }
 
     public void RemoteStart()
@@ -190,8 +216,8 @@ internal sealed class SharedSurface : IConnection
         canvas.PointerReleased += Pointer;
         canvas.PointerMoved += Pointer;
         canvas.PointerWheelChanged += Pointer;
-        canvas.PointerCanceled += (_, _) => Release();
-        canvas.LostFocus += (_, _) => Release();
+        canvas.PointerCanceled += (_, _) => SuspendInput();
+        canvas.LostFocus += (_, _) => SuspendInput();
         canvas.PreviewKeyDown += (_, args) => Key(args, true);
         canvas.PreviewKeyUp += (_, args) => Key(args, false);
         cell.Children.Add(canvas);
@@ -370,7 +396,7 @@ internal sealed class SharedSurface : IConnection
 
     private void Pointer(object sender, PointerRoutedEventArgs args)
     {
-        if (!visible || !viewer.CanControl || pixels == null) return;
+        if (!Active || !visible || !viewer.CanControl || pixels == null) return;
         var point = args.GetCurrentPoint(canvas);
         var properties = point.Properties;
         bool inside = ShareViewer.Position(point.Position.X, point.Position.Y, canvas.ActualWidth, canvas.ActualHeight,
@@ -387,9 +413,7 @@ internal sealed class SharedSurface : IConnection
         {
             if (!canvas.Focus(FocusState.Pointer)) return;
             canvas.CapturePointer(args.Pointer);
-            engaged = true;
-            if (gamepad) poll.Start();
-            UpdateHint();
+            Engage();
         }
         if (!engaged) return;
         args.Handled = true;
@@ -402,14 +426,29 @@ internal sealed class SharedSurface : IConnection
 
     private void Key(KeyRoutedEventArgs args, bool down)
     {
-        if (!visible || !engaged && exitFullScreen == null) return;
+        if (!Active || !visible || !engaged && exitFullScreen == null) return;
         args.Handled = true;
         var key = args.KeyStatus;
         if (escape.Change((Keys)(int)args.OriginalKey, down, key.IsExtendedKey) ||
             !CanControl && args.OriginalKey == Windows.System.VirtualKey.Escape) { Release(); return; }
-        if (!CanControl) return;
+        if (!engaged || !CanControl) return;
         if (key.ScanCode is > 0 and <= 127 && (!down || !key.WasKeyDown))
             pad.Key((int)key.ScanCode, key.IsExtendedKey, down);
+    }
+
+    // Losing foreground stops input but keeps the presenter and overlay intact.
+    private void SuspendInput()
+    {
+        escape.Reset();
+        if (!engaged) return;
+        engaged = false;
+        shortcuts.Stop();
+        poll.Stop();
+        pad.Reset();
+        padStatus = "";
+        canvas.ReleasePointerCaptures();
+        viewer.Input(new(ShareEvent.Release));
+        UpdateHint();
     }
 
     public void Release()
@@ -417,16 +456,9 @@ internal sealed class SharedSurface : IConnection
         if (!engaged && exitFullScreen == null) return;
         var exit = exitFullScreen;
         exitFullScreen = null;
-        engaged = false;
-        poll.Stop();
-        pad.Reset();
-        padStatus = "";
-        escape.Reset();
-        canvas.ReleasePointerCaptures();
-        viewer.Input(new(ShareEvent.Release));
+        SuspendInput();
         exit?.Invoke();
         canvas.IsTabStop = CanControl;
-        if (CanControl) UpdateHint();
     }
 
     public void Show(bool show)

@@ -63,8 +63,9 @@ public sealed partial class MainWindow : Window
         SystemEvents.SessionSwitch += OnSwitch;
         Activated += (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated)
-                (ActiveSession?.Surface as SharedSurface)?.Release();
+            bool active = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (ActiveSession?.Surface is SharedSurface shared) shared.WindowActive(active);
+            else if (active && ActiveSession?.Surface is RdpSurface rdp) rdp.OwnerActivated();
         };
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         if (recovered) Warn("Recovered the backup server list. The next save preserves the damaged file separately.");
@@ -135,6 +136,7 @@ public sealed partial class MainWindow : Window
                 foreach (var live in sessions.Values)
                 {
                     live.ResetTools?.Invoke();
+                    (live.Surface as RdpSurface)?.ExitFullScreen();
                     (live.Surface as RdpSurface)?.Tools?.Reset();
                 }
             });

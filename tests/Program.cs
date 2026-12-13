@@ -458,6 +458,44 @@ try
     Check(WindowsKeyData.Encode(0x5B, false) == 0x015B0001 && WindowsKeyData.Encode(0x5B, true) == unchecked((int)0xC15B0001) &&
           WindowsKeyData.Encode(0x5C, false) == 0x015C0001, "Windows-only extended scan codes and balanced up transitions");
     Reject<ArgumentOutOfRangeException>(() => WindowsKeyData.Encode(0x41, false), "Reject non-Windows keys in modifier route");
+    Check(RemoteKeys.Data(Keys.Tab, false) == 0x000F0001 && RemoteKeys.Data(Keys.Tab, true) == unchecked((int)0xC00F0001),
+        "SendKeys uses the normal Tab scan code for remote task switching");
+    foreach (bool console in new[] { false, true })
+    {
+        var switching = new SwitchKeys();
+        bool Route(Keys key, bool up = false) => switching.Route(key, up, true, console);
+        Check(!Route(Keys.Tab) && !Route(Keys.Tab, true) && !Route(Keys.RMenu) && !Route(Keys.Tab) &&
+            !Route(Keys.RMenu, true), "Plain Tab and AltGr stay on the normal input path");
+        foreach (var modifier in new[] { Keys.LMenu, Keys.LWin, Keys.RWin })
+        {
+            bool captureModifier = console || modifier != Keys.LMenu;
+            Check(Route(modifier) == captureModifier && Route(Keys.Tab) && Route(Keys.Tab, true) &&
+                Route(Keys.Tab) && Route(modifier, true) == captureModifier && Route(Keys.Tab, true) && !Route(Keys.Tab),
+                $"Full screen forwards repeated {modifier}+Tab and balances early release (console={console})");
+            Route(modifier);
+            Route(Keys.Tab);
+            switching.Reset();
+            Check(!Route(modifier, true) && !Route(Keys.Tab, true) && !Route(Keys.Tab),
+                $"Focus loss clears {modifier}+Tab and leaves subsequent releases local");
+            switching.Route(modifier, false, false, console);
+            Check(!switching.Route(Keys.Tab, false, false, console), "Windowed Tab routing is unchanged");
+            switching.Reset();
+        }
+    }
+    foreach (var (modifier, scan, extended) in new[] { (Keys.LMenu, 0x38, 0), (Keys.LWin, 0x5B, 1), (Keys.RWin, 0x5C, 1) })
+    {
+        var sent = new List<ShareMessage>();
+        var keyboard = new LanGamepad(sent.Add);
+        foreach (var (key, down) in new[] { (modifier, true), (Keys.Tab, true), (Keys.Tab, false), (modifier, false) })
+        {
+            var code = SwitchKeys.ConsoleKey(key);
+            keyboard.Key(code.Scan, code.Extended, down);
+        }
+        Check(sent.All(packet => packet.Valid) && sent.SequenceEqual(new ShareMessage[] {
+            new(ShareEvent.KeyDown, scan, extended), new(ShareEvent.KeyDown, 15),
+            new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, scan, extended) }),
+            $"Companion receives balanced {modifier}+Tab scan codes");
+    }
     bool Ctrl(bool down) => escape.Change(Keys.ControlKey, down, false);
     bool Alt(bool down) => escape.Change(Keys.Menu, down, false);
     Check(!Ctrl(true) && !Alt(true) && !Ctrl(false) && Alt(false), "Ctrl+Alt releases only after both keys come up");

@@ -530,7 +530,7 @@ public sealed partial class MainWindow
                     ResizeUnavailable = () => live.Indicator.Text = "Live resize unavailable · Fitting desktop",
                     CloseRequested = () => CloseSession(tab)
                 }
-                : shared ? new SharedSurface(server, Report, message => live.Indicator.Text = message, log!) {
+                : shared ? new SharedSurface(Hwnd, server, Report, message => live.Indicator.Text = message, log!) {
                     Profile = pairedProfile,
                     RequestConsole = () => handoffFrom != null && ActiveSession == live && !dialogOpen &&
                         handoffFrom.State.Phase == Phase.Connected && !handoffFrom.Stop.IsCancellationRequested &&
