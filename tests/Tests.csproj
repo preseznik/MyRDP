@@ -21,6 +21,7 @@
     <Compile Include="../Companion/ConsoleHandoff.cs"/>
     <Compile Include="../Companion/ConsoleSetup.cs"/>
     <EmbeddedResource Include="../MyRDP/ConsoleSetup.ps1" LogicalName="ConsoleSetup.ps1"/>
+    <EmbeddedResource Include="../installer/release-keys.txt" LogicalName="ReleaseKeys"/>
     <None Update="WinRmFixture.ps1" CopyToOutputDirectory="PreserveNewest"/>
     <Compile Include="../Companion/SharingNotice.cs"/>
     <Compile Include="../Companion/DesktopInput.cs"/>

@@ -22,7 +22,11 @@ internal static class AppUpdateTests
     {
         var fixture = new Fixture();
         using var http = new HttpClient(fixture);
-        var app = new AppUpdates(http, new Version(0, 10, 0));
+        using var signer = RSA.Create(3072);
+        using var other = RSA.Create(3072);
+        string trusted = Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
+        string next = Convert.ToBase64String(other.ExportSubjectPublicKeyInfo());
+        var app = new AppUpdates(http, new Version(0, 10, 0), [trusted]);
         var folder = Directory.CreateDirectory(Path.Combine(root, "Updates")).FullName;
         var payload = "verified fixture"u8.ToArray();
         string hash = Convert.ToHexString(SHA256.HashData(payload));
@@ -49,8 +53,34 @@ internal static class AppUpdateTests
             throw new Exception("Accepted " + reason);
         }
 
-        fixture.Respond = req => req.RequestUri?.AbsoluteUri == AppUpdates.Latest ? Manifest() : throw new Exception();
-        check(await app.Check(default) == update, "Stable release has a fixed installer URL, version, size and digest");
+        byte[] sums = System.Text.Encoding.ASCII.GetBytes($"# MyRDP {update.Version}\n{hash.ToLowerInvariant()}  {AppUpdates.Installer}\n" +
+            $"{hash}  MyRDP-{update.Version}-win-x64.zip\n{hash}  MyRDP-Companion-{update.Version}-win-x64.zip\n");
+        byte[] signature = signer.SignData(sums, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        HttpResponseMessage Signed(HttpRequestMessage req, byte[]? proof)
+        {
+            if (req.RequestUri?.AbsoluteUri == AppUpdates.Latest) return Manifest();
+            if (req.RequestUri == new Uri(update.Url, ReleaseTrust.Manifest))
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(sums) };
+            if (req.RequestUri != new Uri(update.Url, ReleaseTrust.Manifest + ".sig")) throw new Exception("Unexpected proof URL");
+            return proof == null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new ByteArrayContent(proof) };
+        }
+        fixture.Respond = req => Signed(req, signature);
+        check(await app.Check(default) == update, "Stable release is authenticated by the embedded publisher key");
+        await Reject(() => new AppUpdates(http, new Version(0, 10, 0), [next]).Check(default), "Reject a different publisher");
+        await Reject(() => new AppUpdates(http, new Version(0, 10, 0)).Check(default), "Production key rejects a fixture signature");
+        ReleaseTrust.Verify(update, sums, signature, [next, trusted]);
+        ReleaseTrust.Verify(update, sums, other.SignData(sums, HashAlgorithmName.SHA256, RSASignaturePadding.Pss), [trusted, next]);
+        check(true, "Overlapping trusted keys support rotation");
+        foreach (var changed in new[] { update with { Digest = new string('0', 64) }, update with { Version = new Version(0, 11, 1) } })
+            await Reject(() => { ReleaseTrust.Verify(changed, sums, signature, [trusted]); return Task.CompletedTask; },
+                "Reject signed manifest with mismatched version or digest");
+        sums[10] ^= 1;
+        await Reject(() => app.Check(default), "Reject a modified manifest");
+        sums[10] ^= 1;
+        fixture.Respond = req => Signed(req, null);
+        await Reject(() => app.Check(default), "Reject an unsigned release");
+        fixture.Respond = req => Signed(req, signature[..^1]);
+        await Reject(() => app.Check(default), "Reject a truncated signature");
         fixture.Respond = _ => new(HttpStatusCode.NotFound);
         await Reject(() => app.Check(default), "Private or unpublished channel is not reported as up to date");
         foreach (var tag in new[] { "v0.10.0", "v0.9.9" })
@@ -84,6 +114,9 @@ internal static class AppUpdateTests
         var version = Version.Parse(FileVersionInfo.GetVersionInfo(installer).FileVersion!.TrimEnd());
         using var file = File.OpenRead(installer);
         var release = new AppUpdates.Release(version, file.Length, Convert.ToHexString(SHA256.HashData(file)));
+        var actualSums = Path.Combine(Path.GetDirectoryName(installer)!, ReleaseTrust.Manifest);
+        ReleaseTrust.Verify(release, File.ReadAllBytes(actualSums), File.ReadAllBytes(actualSums + ".sig"));
+        check(true, "Production key authenticates the released installer");
         fixture.Respond = _ => new(HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(installer)) };
         path = await app.Download(release, folder, null, default);
         ProcessStartInfo? launched = null;

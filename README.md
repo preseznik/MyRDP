@@ -4,10 +4,12 @@ Windows x64 desktop client built with C# and WinUI 3. Windows supplies the Remot
 
 ## Install and update
 
-- Run **MyRDP-Setup-x64.exe** on Windows 10 version 2004 or later. Setup installs for your account under `%LOCALAPPDATA%\Programs\MyRDP\Client` and adds a Start menu shortcut. The desktop shortcut is optional. No administrator access is required for the client. The installer is unsigned.
+- Run **MyRDP-Setup-x64.exe** on Windows 10 version 2004 or later. Setup installs for your account under `%LOCALAPPDATA%\Programs\MyRDP\Client` and adds a Start menu shortcut. The desktop shortcut is optional. No administrator access is required for the client. Windows may show an unknown publisher. The downloads use a signed checksum manifest and have no Windows Authenticode certificate.
 - For a portable copy, extract the full client ZIP and open **MyRDP.exe**. Keep the adjacent files together. The separate Companion ZIP is for a Windows host. Installing the client does not enable desktop sharing.
 - MyRDP checks [GitHub Releases](https://github.com/preseznik/MyRDP/releases) on startup by default. Change this in **Settings** or select **Check for updates** there. Checks use the public GitHub API without account credentials. A private repository or draft-only release has no public update feed.
-- Close your session tabs and select **Download and install**. MyRDP verifies the release URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
+- Close your session tabs and select **Download and install**. MyRDP verifies the release signature against a built-in public key, then checks the URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
+
+For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.11.1` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
 - Windows **Installed apps** removes the installed client. Profiles, vault data, pairings and preferences remain under `%LOCALAPPDATA%\MyRDP`.
 
 ## First connection
@@ -44,11 +46,11 @@ Right-click a saved connection and choose **Edit connection**. New tabs use its 
 
 ## Saved sign-in
 
-1. In **Add server** or **Edit connection**, enter the remote username and check **Save password securely**. Enter the remote account password, select **Save** and verify with Windows Hello. An existing profile also has a **Save password** button in Details.
+1. In **Add server** or **Edit connection**, enter the remote username and check **Save password securely**. Enter the remote account password, select **Save** and choose Windows Hello or a MyRDP PIN when creating the vault. An existing profile also has a **Save password** button in Details.
 2. Choose **Connect with Windows Hello** or **Connect with RDP** if LAN is your default. After any resource-sharing confirmation, verify once to start the session. **Sign in once** skips the vault. To replace or forget a password choose **Manage saved password**.
 3. Optionally check **Connect when MyRDP opens** on one saved connection. For RDP and SSH the app asks for verification before connecting. Cancel to stay in the library. Changing the account, target or requested resources clears this choice.
 
-Hello verifies you locally. Quick connect never saves a password. If you already use a MyRDP PIN, **Vault settings → Use Windows Hello** lets you switch after verifying both, keeping the saved credentials.
+Windows encrypts saved passwords for this account. Hello verifies you inside MyRDP. Other software running as you may be able to decrypt the data without Hello. A MyRDP PIN adds a separate secret to the encryption. Switching to Hello in **Vault settings** removes that extra protection after verifying both. Quick connect never saves a password.
 
 ## RDP certificate warnings
 
@@ -80,7 +82,7 @@ Leave the disconnected RDP tab open. After a server disconnect or network loss, 
 
 MyRDP stores per-user data in `%LOCALAPPDATA%\MyRDP`. Server names, addresses, usernames, key file paths, SSH fingerprints and tool paths are local metadata. Treat that directory as private. `servers.json.bak` holds the previous successful library. A damaged primary file is preserved on the next save after recovery. Newer schema versions stop loading to avoid a destructive downgrade.
 
-The app asks for verification on each access. Windows DPAPI protects the credential file for the signed-in user. Windows Hello supplies an application-level consent check. It cannot isolate the data from malicious software running as the same Windows account. On a PC without Hello, enroll a separate 8–32 digit MyRDP PIN. The app derives additional DPAPI entropy from it and applies a retry delay. Reset in **Vault settings** erases all saved credentials and preserves the library.
+The app asks for verification on each access. Windows DPAPI protects the credential file for the signed-in user. Windows Hello supplies an application-level consent check. It cannot isolate the data from malicious software running as the same Windows account. You can choose a separate 8–32 digit MyRDP PIN. The app derives additional DPAPI entropy from it and applies a retry delay. Reset in **Vault settings** erases all saved credentials and preserves the library.
 
 ## Connect console
 
@@ -214,7 +216,9 @@ Only approve a request you initiated. Decline is the default and prompts expire 
 1. Right-click a saved SSH or RDP profile and choose **Agent access**. Review the target and account. **Control terminal** on SSH grants interactive use of the same shell you see, including any commands that account can run. **Control desktop** on RDP grants screen, mouse and keyboard access including redirected resources. Turn off unnecessary sharing first.
 2. For observation choose **Read terminal only** or **View only**. SSH includes recent scrollback, so check that it is safe to share. **Ask each time** allows individually approved connection requests and optional RDP diagnostics without session control.
 3. Pick a lifetime (15 minutes, 1 hour, 4 hours or 8 hours). Allow opening a connection if needed, or limit the key to an existing one. To resolve host verification and login prompts up front, choose **Finish SSH sign-in before issuing** or the corresponding RDP option. Select **Issue key** and leave MyRDP running.
-4. Configure the local stdio server with the full path of the same **MyRDP.exe** and one argument, `--mcp`. Pass `MYRDP_AGENT_KEY` in the server process environment under the same Windows account. Restart older servers to load the new tools. Keep keys out of chat, arguments, source files and shared clipboards. The key dialog closes on the first authenticated request.
+4. Configure the local stdio server with the full path of the same **MyRDP.exe** and one argument, `--mcp`. Select **Copy agent key** before closing the dialog. Pass `MYRDP_AGENT_KEY` in the server process environment under the same Windows account. Restart older servers to load the new tools. Keep keys out of chat, arguments, source files and shared clipboards. The key dialog closes on the first authenticated request.
+
+MyRDP asks Windows to exclude agent keys and manual pairing codes from clipboard history and device sync. It clears the current copy when pairing ends or the agent first connects, expires or is revoked, provided the clipboard is available and unchanged. Other applications and clipboard redirection may still read it.
 
 The agent calls `myrdp_control` for a control ID. MyRDP attaches to a matching tab or opens the assigned profile in the background when allowed. The normal host identity, account and resource checks still apply. SSH needs a server that provides a terminal. Only direct PowerShell and Companion features require the remote Companion.
 
@@ -227,7 +231,7 @@ The agent calls `myrdp_control` for a control ID. MyRDP attaches to a matching t
 3. After `myrdp_control`, call `myrdp_powershell` with `controlId` and `command`. For example, `Get-Date -Format o` returns the remote time. The same response includes readable text and MCP `structuredContent` fields `exitCode`, `stdout`, `stderr` and `truncated`. A nonzero process exit is reported as an MCP error with the output included. A script can emit errors and still exit successfully, so check both streams.
 4. Expand **PowerShell** in the agent bar to see the last command and result. **Take over** requests cancellation and blocks further access. **Resume agent** requires a new control ID. **Revoke key** clears the local result and ends the grant. Pausing Companion, locking or disconnecting Windows, or losing the channel clears remote approval. Reissue the key to authorize a new session.
 
-Each call uses a fresh, noninteractive Windows PowerShell process without a profile, under Companion's current account. The RDP session must stay connected. The tab can stay in the background. No terminal, keyboard input, screenshots, clipboard, WinRM or additional listening port is involved. Variables and directory changes last for one call. Combine related steps in one script. A script can contain up to 2,048 characters and run for up to 30 seconds. Each stream returns its first 16,384 characters. Cancellation cannot undo changes or guarantee that child programs stop. Never put secrets in scripts. Commands can be visible in process arguments and Windows logs.
+Each call uses a fresh, noninteractive Windows PowerShell process without a profile, under Companion's current account. The RDP session must stay connected. The tab can stay in the background. No terminal, keyboard input, screenshots, clipboard, WinRM or additional listening port is involved. Variables and directory changes last for one call. Combine related steps in one script. A script can contain up to 2,048 characters and run for up to 30 seconds. Each stream returns its first 16,384 characters. Cancellation cannot undo changes or guarantee that child programs stop. Never put secrets in scripts. Scripts travel over standard input. Windows and enterprise PowerShell logs may still record scripts.
 
 ### Agent tools
 
@@ -253,15 +257,19 @@ dotnet restore Companion
 dotnet run --project tests -c Release
 python .\tests\offscreen.py .\tests\bin\Release\net10.0-windows10.0.19041.0\Tests.exe
 .\package.ps1 -Label local1
-Expand-Archive .\artifacts\MyRDP-local1-win-x64.zip .\artifacts\verify\local1
+dotnet publish MyRDP -c Release -r win-x64 --self-contained true --no-restore -p:SmokeTests=true -o .\artifacts\verify\local1
 python -m pip install --target .\artifacts\python --only-binary=:all: asyncssh==2.24.2
 $env:PYTHONPATH = "$PWD\artifacts\python"
 python .\tests\loopback.py .\artifacts\verify\local1\MyRDP.exe
 ```
 
-For a release, use Inno Setup 6 and run `.\package.ps1 -Label 0.11.0 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable and SHA256SUMS.txt go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.11.0` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
+For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.11.1 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.11.1` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
 
 Use the stable release tag `v<major>.<minor>.<patch>` and keep the asset name `MyRDP-Setup-x64.exe`. The updater uses [GitHub’s latest published stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and the [asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Drafts and prereleases do not trigger updates.
+
+Upload the three downloads and the two checksum files together. The release builder signs the exact checksum bytes including the release version with RSA-PSS and SHA-256. It opens the local Windows CNG key named `MyRDP.Release.1` by default. Keep the signing account secure. Losing that key before shipping a successor requires a manually verified update. For planned rotation, ship both public keys in `installer/release-keys.txt` first, then use `-SigningKey` for the successor. Each line contains a Base64 SubjectPublicKeyInfo.
+
+Normal builds exclude the UI test harness. Only use `-p:SmokeTests=true` in a separate test directory. Packaging checks the runtime, Companion fingerprint, trusted keys and a SHA-256 fingerprint of sorted relative file names. When dependencies change, review every added or removed path before updating `installer/Test-Payload.ps1`.
 
 Choose a fresh label per build. The Python fixture listens on loopback only, uses ephemeral keys, echoes test input and confines file transfers to disposable data. It launches MyRDP on a separate Windows desktop without switching to it. For the library, restart and RDP checks alone use `python .\tests\offscreen.py .\artifacts\verify\local1\MyRDP.exe`. Launching `--smoke` directly lacks that desktop isolation. The separate `--smoke --check-focus` run needs the test window in front for full-screen keyboard capture and the automatic reconnect prompt. Tests save captures and results under `artifacts\smoke`. These checks never establish an authenticated RDP desktop.
 

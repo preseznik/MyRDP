@@ -35,6 +35,15 @@ try
 {
     int setupIndex = Array.IndexOf(args, "--installer");
     await AppUpdateTests.Run(temp, Check, setupIndex >= 0 ? args[setupIndex+1] : null);
+    Check(SecretClipboard.StillOurs(1, 23, 1, 23) && !SecretClipboard.StillOurs(1, 23, 1, 24) &&
+        !SecretClipboard.StillOurs(1, 23, 2, 23) && !SecretClipboard.StillOurs(0, 0, 0, 0),
+        "Clear only the exact clipboard item copied by this window");
+    byte[] companionBytes = "companion fixture"u8.ToArray();
+    string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(companionBytes));
+    CompanionPackage.Verify(new MemoryStream(companionBytes), digest);
+    companionBytes[0] ^= 1;
+    Reject<InvalidDataException>(() => CompanionPackage.Verify(new MemoryStream(companionBytes), digest),
+        "Reject substituted Companion bytes before deployment");
     await WinRmTests.Run(temp, Check);
     Dirt2Tests.Check(Path.Combine(temp, "Documents"), Check);
     await ShareTests.Run(temp, Check);

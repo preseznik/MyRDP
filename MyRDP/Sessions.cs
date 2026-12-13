@@ -134,7 +134,14 @@ public sealed partial class MainWindow
             live.Surface is not SshSurface terminal) return;
         int generation = lockGeneration;
         string text;
-        try { text = App.Smoke ? smokeClipboard : System.Windows.Forms.Clipboard.GetText(); }
+        try
+        {
+#if SMOKE_TESTS
+            if (App.Smoke) text = smokeClipboard;
+            else
+#endif
+            text = System.Windows.Forms.Clipboard.GetText();
+        }
         catch (System.Runtime.InteropServices.ExternalException)
         {
             throw new InvalidOperationException("The clipboard is busy. Try pasting again.");

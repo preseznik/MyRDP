@@ -21,4 +21,6 @@ TerminalCache/
 servers.json*
 workspace.json*
 known-hosts.json*
+tools.json*
+retry.json*
 NVIDIA Corporation/

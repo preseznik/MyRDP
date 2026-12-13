@@ -31,6 +31,7 @@ internal sealed class SetupDrive : IDisposable
         {
             File.Copy(source, file);
             hold = File.OpenRead(file);
+            CompanionPackage.Verify(hold);
             permissions = folder.GetAccessControl();
             var read = new DirectorySecurity();
             read.SetAccessRuleProtection(true, false);

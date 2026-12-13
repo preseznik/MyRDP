@@ -1,10 +1,27 @@
 using System.Reflection;
+using System.Security.Cryptography;
 
 namespace MyRDP;
 
 internal static class CompanionPackage
 {
     public const string FileName = "MyRDP.Companion.exe";
+
+    // Bind both transfer paths to the exact executable built with this viewer.
+    internal static void Verify(Stream file)
+    {
+        using var reader = new StreamReader(typeof(CompanionPackage).Assembly.GetManifestResourceStream("CompanionDigest")
+            ?? throw new InvalidDataException("This build has no Companion fingerprint."));
+        Verify(file, reader.ReadToEnd().Trim());
+    }
+
+    internal static void Verify(Stream file, string expected)
+    {
+        file.Position = 0;
+        if (!Convert.ToHexString(SHA256.HashData(file)).Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Companion verification failed. Reinstall MyRDP from a verified package.");
+        file.Position = 0;
+    }
 
     public static string VerifiedPath()
     {

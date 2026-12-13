@@ -64,7 +64,9 @@ public sealed partial class MainWindow
         var dialog = currentDialog;
         try
         {
+#if SMOKE_TESTS
             if (App.Smoke) return await SmokeWinRm(setup, profile, expected);
+#endif
             return await panel.Run(setup, profile, ShareTrust.Pin(identity), expected);
         }
         finally

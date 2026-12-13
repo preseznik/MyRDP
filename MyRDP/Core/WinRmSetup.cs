@@ -93,6 +93,7 @@ internal sealed record WinRmSetup(string Host, bool Https, bool Control)
             throw new InvalidDataException("Invalid console setup request.");
         string package = CompanionPackage.VerifiedPath();
         using var file = File.OpenRead(package);
+        CompanionPackage.Verify(file);
         string request = JsonSerializer.Serialize(new {
             Server = Host, Https, Address = profile.Host, User = user, Secret = Protect(password),
             Viewer = viewer, Mode = Control ? "control" : "view", Expected = expected ?? "-",

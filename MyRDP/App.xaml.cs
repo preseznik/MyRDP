@@ -7,8 +7,13 @@ public partial class App : Microsoft.UI.Xaml.Application
 {
     private MainWindow? window;
     private Mutex? mutex;
+#if SMOKE_TESTS
     internal static readonly bool Smoke = Environment.GetCommandLineArgs().Contains("--smoke");
     internal static readonly bool BackgroundSmoke = Smoke && !Environment.GetCommandLineArgs().Contains("--check-focus");
+#else
+    internal static bool Smoke => false;
+    internal static bool BackgroundSmoke => false;
+#endif
     internal static readonly string Folder = Smoke
         ? Path.Combine(Environment.CurrentDirectory, "artifacts", "smoke", Guid.NewGuid().ToString("N"))
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyRDP");
@@ -17,6 +22,12 @@ public partial class App : Microsoft.UI.Xaml.Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (!Smoke && Environment.GetCommandLineArgs().Contains("--smoke"))
+        {
+            Environment.ExitCode = 2;
+            Exit();
+            return;
+        }
         if (Environment.GetCommandLineArgs() is [_, "--mcp"])
         {
             try

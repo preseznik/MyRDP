@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace MyRDP;
 
-internal sealed class AppUpdates(HttpClient http, Version? current = null)
+internal sealed class AppUpdates(HttpClient http, Version? current = null, string[]? releaseKeys = null)
 {
     internal const string Repository = "preseznik/MyRDP";
     internal const string Installer = "MyRDP-Setup-x64.exe";
@@ -49,10 +49,21 @@ internal sealed class AppUpdates(HttpClient http, Version? current = null)
             if (size is <= 0 or > 300 * 1024 * 1024 || hash is not { Length: 71 } ||
                 !hash.StartsWith("sha256:", StringComparison.Ordinal) || !hash.Skip(7).All(char.IsAsciiHexDigit)) break;
             var result = new Release(version, size, hash[7..]);
-            if (asset.GetProperty("browser_download_url").GetString() == result.Url.AbsoluteUri) return result;
-            break;
+            if (asset.GetProperty("browser_download_url").GetString() != result.Url.AbsoluteUri) break;
+            var manifest = new Uri(result.Url, ReleaseTrust.Manifest);
+            byte[] sums = await ReadProof(manifest, 4096, token);
+            byte[] signature = await ReadProof(new Uri(result.Url, ReleaseTrust.Manifest + ".sig"), 1024, token);
+            ReleaseTrust.Verify(result, sums, signature, releaseKeys);
+            return result;
         }
         throw new InvalidDataException("GitHub has no verifiable x64 installer for this release.");
+    }
+
+    private async Task<byte[]> ReadProof(Uri url, int limit, CancellationToken token)
+    {
+        using var response = await Fetch(url, token);
+        await response.Content.LoadIntoBufferAsync(limit, token);
+        return await response.Content.ReadAsByteArrayAsync(token);
     }
 
     private async Task<HttpResponseMessage> Fetch(Uri url, CancellationToken token)

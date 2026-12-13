@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,11 +17,12 @@ internal sealed class PowerShellCommand
     internal static PowerShellCommand Run(string script, CancellationToken token)
     {
         if (!ToolWire.ValidScript(script)) throw new ArgumentException(nameof(script));
-        // Pass a single Windows argv element, including literal quotes and preceding backslashes.
-        string command = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n" + script + "\r\n";
+        // Keep script text out of process arguments. Normal PowerShell logging still applies.
+        const string runner = "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " +
+            ". ([scriptblock]::Create([Console]::In.ReadToEnd()))";
         var start = new ProcessStartInfo {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            Arguments = "-NoLogo -NoProfile -NonInteractive -Command \"" + Regex.Replace(command, @"(\\*)""", "$1$1\\\"") + "\"",
+            Arguments = "-NoLogo -NoProfile -NonInteractive -Command \"" + runner + "\"",
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -32,9 +32,15 @@ internal sealed class PowerShellCommand
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
         try
         {
-            process.StandardInput.Close();
             var output = Task.Run(() => Read(process.StandardOutput, token), token);
             var error = Task.Run(() => Read(process.StandardError, token), token);
+            byte[] input = Encoding.UTF8.GetBytes(script);
+            try { process.StandardInput.BaseStream.WriteAsync(input, 0, input.Length, token).GetAwaiter().GetResult(); }
+            finally
+            {
+                Array.Clear(input, 0, input.Length);
+                process.StandardInput.Close();
+            }
             while (!process.WaitForExit(100)) token.ThrowIfCancellationRequested();
             Task.WaitAll(new Task[] { output, error }, token);
             return new PowerShellCommand {

@@ -27,7 +27,10 @@ public sealed partial class MainWindow
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            var endpoint = App.Smoke ? SmokeConsoleEndpoint() : new IPEndPoint(code.Address, ShareTrust.Port);
+            var endpoint = new IPEndPoint(code.Address, ShareTrust.Port);
+#if SMOKE_TESTS
+            if (App.Smoke) endpoint = SmokeConsoleEndpoint();
+#endif
             var access = await viewer.Pair(endpoint, identity, code, timeout.Token);
             return new LanPeer(profile.Identity, profile.Host, code.HostPin, access == ShareAccess.View);
         }
@@ -81,8 +84,10 @@ public sealed partial class MainWindow
             return;
         }
         var target = LanPeer.Target(App.Folder, saved);
+#if SMOKE_TESTS
         if (App.Smoke && saved.Protocol == Protocol.ConsoleOnly)
             target = target with { Host = IPAddress.Loopback.ToString(), Port = SmokeConsoleEndpoint().Port };
+#endif
         if (OpenLan(target) is { } existing) { Tabs.SelectedItem = existing.Tab; return; }
         if (replace != null) CloseSession(replace.Tab);
         await OpenSession(target, null, pairedProfile: saved, handoffFrom: target.ViewOnly ? null : handoffFrom);

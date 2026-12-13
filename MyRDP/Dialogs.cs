@@ -360,24 +360,34 @@ public sealed partial class MainWindow
         else await CreateVault(server, password);
     }
 
+    private const string HelloProtection = "Windows encrypts passwords for your account. MyRDP asks for Windows Hello when you use them. Other apps running as you may be able to decrypt them without Hello.";
+
     private async Task CreateVault(Server? server = null, string? password = null)
     {
         int generation = lockGeneration;
         var availability = await UserConsentVerifier.CheckAvailabilityAsync();
-        if (availability == UserConsentVerifierAvailability.Available)
+        bool hello = availability == UserConsentVerifierAvailability.Available;
+        if (hello)
+        {
+            var choice = await Ask("Protect saved passwords", HelloProtection + "\n\nA separate MyRDP PIN adds a secret to the encryption and is required each time.",
+                "Use Windows Hello", "Use a PIN");
+            if (choice == ContentDialogResult.None || generation != lockGeneration) throw new OperationCanceledException();
+            hello = choice == ContentDialogResult.Primary;
+        }
+        if (hello)
         {
             await VerifyHello(server == null ? "Enable Windows Hello for MyRDP" : "Save the password for " + Account(server));
             if (generation != lockGeneration) throw new OperationCanceledException();
             vault.Create(null, server, password);
         }
-        else if (availability is UserConsentVerifierAvailability.NotConfiguredForUser or UserConsentVerifierAvailability.DeviceNotPresent)
+        else if (availability is UserConsentVerifierAvailability.Available or UserConsentVerifierAvailability.NotConfiguredForUser or UserConsentVerifierAvailability.DeviceNotPresent)
         {
             var first = new PasswordBox { Header = "New MyRDP PIN (8–32 digits)", MaxLength = 32 };
             var again = new PasswordBox { Header = "Repeat PIN", MaxLength = 32 };
             try
             {
-                if (await Ask("Set up a fallback PIN", new StackPanel { Spacing = 10, Children = {
-                    Label("Windows Hello isn't set up. Choose a separate app PIN. If forgotten, reset the vault and re-enter your credentials."), first, again } },
+                if (await Ask("Set up a MyRDP PIN", new StackPanel { Spacing = 10, Children = {
+                    Label("Choose a separate app PIN. If forgotten, reset the vault and re-enter your credentials."), first, again } },
                     "Set PIN", validate: () => first.Password == again.Password && first.Password.Length >= 8 && first.Password.All(char.IsAsciiDigit)
                         ? null : "Enter matching PINs of at least eight digits.") != ContentDialogResult.Primary || generation != lockGeneration)
                     throw new OperationCanceledException();
@@ -394,8 +404,8 @@ public sealed partial class MainWindow
         if (vault.Exists)
         {
             bool usePin = vault.UsesPin;
-            string mode = usePin ? "MyRDP PIN" : "Windows Hello";
-            var choice = await Ask("Vault settings", $"Protected by {mode}. Each use requires verification. Reset permanently removes all saved passwords and keeps your server list.",
+            string mode = usePin ? "Windows encrypts saved passwords for your account using your MyRDP PIN as an additional secret." : HelloProtection;
+            var choice = await Ask("Vault settings", $"{mode}\n\nReset permanently removes all saved passwords and keeps your server list.",
                 usePin ? "Use Windows Hello" : "", "Reset vault", "Close");
             if (choice == ContentDialogResult.Primary && usePin)
             {
@@ -403,7 +413,9 @@ public sealed partial class MainWindow
                 var input = new PasswordBox { Header = "Current MyRDP PIN", MaxLength = 32 };
                 try
                 {
-                    if (await Ask("Keep your passwords and switch to Windows Hello", input, "Continue") != ContentDialogResult.Primary) return;
+                    var panel = new StackPanel { Spacing = 10, Children = { Label(HelloProtection),
+                        Label("Switching removes the extra PIN protection from all saved passwords."), input } };
+                    if (await Ask("Switch to Windows Hello", panel, "Continue") != ContentDialogResult.Primary) return;
                     string pin = input.Password;
                     input.Password = "";
                     await VerifyHello("Switch your MyRDP vault to Windows Hello");

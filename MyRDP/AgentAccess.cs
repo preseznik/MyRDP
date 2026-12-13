@@ -5,6 +5,7 @@ namespace MyRDP;
 public sealed partial class MainWindow
 {
     private AgentGrant? agent;
+    private readonly SecretClipboard keyClipboard = new();
     private Server? agentTarget;
 
     private readonly Microsoft.UI.Xaml.DispatcherTimer agentTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
@@ -21,6 +22,7 @@ public sealed partial class MainWindow
     private void RevokeAgent()
     {
         agentTimer.Stop();
+        keyClipboard.Clear();
         agentShell?.EndPowerShell();
         agentShell = null;
         ShellDetails.IsChecked = false;
@@ -153,12 +155,17 @@ public sealed partial class MainWindow
         agentTimer.Start();
         _ = ListenForAgent(grant, target, generation);
         if (grant.Expired) return;
-        var value = new TextBox { Header = "MYRDP_AGENT_KEY", Text = grant.Key, IsReadOnly = true };
+        var copy = new Button { Content = "Copy agent key" };
+        copy.Click += (_, _) =>
+        {
+            if (agent == grant && !grant.Expired)
+                copy.Content = keyClipboard.Copy(Hwnd, grant.Key) ? "Copied" : "Copy failed · Retry";
+        };
         var panel = new StackPanel { Spacing = 12, Children = {
             Label($"Expires at {grant.Expires:HH:mm}. Use this executable as the local stdio server with the argument --mcp."),
             new TextBox { Text = Environment.ProcessPath, IsReadOnly = true },
-            Label("Pass the key through the server environment. Keep it out of chat and shared clipboards."),
-            value, Label("Shown once. This dialog closes when the agent connects. You can revoke the key from the top bar.")
+            Label("Paste the key into MYRDP_AGENT_KEY in the server environment. Keep it out of chat. Other apps and redirected clipboards can read it."),
+            copy, Label("Copy before closing. MyRDP clears its copy on first use, expiry or revocation.")
         } };
         try
         {
@@ -169,7 +176,7 @@ public sealed partial class MainWindow
             }));
             if (await prompt == ContentDialogResult.Primary && agent == grant) RevokeAgent();
         }
-        finally { value.Text = ""; keyDialog = null; }
+        finally { keyDialog = null; }
     }
 
     private async Task<bool> PrepareKey(Server server, int generation, int minutes, bool prepareTools)
@@ -238,6 +245,7 @@ public sealed partial class MainWindow
                 using var call = CancellationTokenSource.CreateLinkedTokenSource(token, access.Token);
                 try
                 {
+                    keyClipboard.Clear();
                     if (keyDialog != null && currentDialog == keyDialog)
                     {
                         keyDialog.Hide();

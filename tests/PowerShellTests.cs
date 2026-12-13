@@ -62,6 +62,9 @@ internal static class PowerShellTests
         var first = await link.RunPowerShell(script, default);
         check(first.ExitCode == 0 && first.Output.Trim() == "Živjo | 世界 5" && first.Error.Trim() == "warning" && !first.Truncated,
             "Windows PowerShell returns separate Unicode stdout and stderr across RDP chunks");
+        string marker = Guid.NewGuid().ToString("N");
+        var argsCheck = PowerShellCommand.Run($"if ([Environment]::CommandLine.Contains('{marker}')) {{ exit 1 }}; '{marker}'", default);
+        check(argsCheck.ExitCode == 0 && argsCheck.Output.Trim() == marker, "Script input stays out of process arguments");
         string run = packets.Single(p => p.Contains("|run|"));
         string wrong = run.Substring(0, 33) + Guid.NewGuid().ToString("N") + run.Substring(65);
         check(Dispatch(run).EndsWith("|denied") && Dispatch(wrong).EndsWith("|denied") && executions == 1,

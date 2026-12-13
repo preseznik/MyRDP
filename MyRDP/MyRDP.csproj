@@ -12,7 +12,8 @@
     <ApplicationIcon>MyRDP.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.11.0</Version>
+    <Version>0.11.1</Version>
+    <DefineConstants Condition="'$(SmokeTests)' == 'true'">$(DefineConstants);SMOKE_TESTS</DefineConstants>
     <AxImp>$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\AxImp.exe</AxImp>
     <AxImp Condition="!Exists('$(AxImp)')">$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\AxImp.exe</AxImp>
     <InteropDir>$(MSBuildProjectDirectory)\obj\interop</InteropDir>
@@ -20,6 +21,8 @@
   <ItemGroup>
     <Content Include="MyRDP.ico" CopyToOutputDirectory="PreserveNewest"/>
     <EmbeddedResource Include="ConsoleSetup.ps1" LogicalName="ConsoleSetup.ps1"/>
+    <EmbeddedResource Include="../installer/release-keys.txt" LogicalName="ReleaseKeys"/>
+    <Compile Remove="Smoke*.cs" Condition="'$(SmokeTests)' != 'true'"/>
     <Content Include="Terminal\index.html;Terminal\console.js" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Terminal\node_modules\@xterm\xterm\lib\xterm.js;Terminal\node_modules\@xterm\xterm\css\xterm.css;Terminal\node_modules\@xterm\addon-fit\lib\addon-fit.js" Link="Terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Terminal\node_modules\@xterm\xterm\LICENSE" Link="Terminal\LICENSE-xterm" CopyToOutputDirectory="PreserveNewest"/>
@@ -36,14 +39,23 @@
   <Target Name="CheckTerminal" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('Terminal\node_modules\@xterm\xterm\lib\xterm.js')" Text="Run npm ci --prefix MyRDP/Terminal --ignore-scripts from the repository root."/>
   </Target>
-  <Target Name="BuildCompanion" AfterTargets="Build">
+  <Target Name="BuildCompanion" BeforeTargets="PrepareForBuild">
     <MSBuild Projects="../Companion/MyRDP.Companion.csproj" Targets="Build"
              RemoveProperties="RuntimeIdentifier;TargetFramework;SelfContained;PublishDir"
              Properties="Configuration=$(Configuration);OutputPath=$(TargetDir)Companion\;AppendTargetFrameworkToOutputPath=false" />
+    <GetFileHash Files="$(TargetDir)Companion\MyRDP.Companion.exe" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="CompanionDigest"/>
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)Companion.sha256" Lines="$(CompanionDigest)" Overwrite="true" WriteOnlyWhenDifferent="true"/>
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)Companion.sha256" LogicalName="CompanionDigest"/>
+    </ItemGroup>
     <Copy SourceFiles="../Companion/obj/graphics/LanMedia.dll" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true"/>
   </Target>
   <!-- The unpackaged WinUI targets only copy these into the build directory. -->
   <Target Name="PublishWinUIResources" AfterTargets="Publish">
+    <Copy SourceFiles="$(TargetDir)Companion\MyRDP.Companion.exe;$(TargetDir)Companion\MyRDP.Companion.exe.config"
+          DestinationFolder="$(PublishDir)Companion" SkipUnchangedFiles="true"/>
     <Copy SourceFiles="$(TargetDir)App.xbf;$(TargetDir)MainWindow.xbf;$(TargetDir)$(AssemblyName).pri;$(TargetDir)LanMedia.dll"
           DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true"/>
   </Target>

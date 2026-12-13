@@ -74,8 +74,10 @@ public sealed partial class MainWindow : Window
             monitor.Start();
             if (preferences.CheckForUpdates) _ = CheckOnStartup();
         }
+#if SMOKE_TESTS
         if (App.Smoke) Root.Loaded += SmokeTest;
-        else if (!recovered && preferences.StartupProfile != null) Root.Loaded += OpenStartup;
+#endif
+        if (!App.Smoke && !recovered && preferences.StartupProfile != null) Root.Loaded += OpenStartup;
     }
 
     private bool CanStart(Server s) => s.Protocol switch {

@@ -12,7 +12,7 @@ internal sealed class ConsolePairDialog : Form
 {
     private readonly Label info = new() { Dock = DockStyle.Top, Height = 146 };
     private readonly CheckBox control = new() { Dock = DockStyle.Top, Height = 38, Text = "Allow control (otherwise view only)" };
-    private readonly TextBox code = new() { Dock = DockStyle.Top, ReadOnly = true, Multiline = true, Height = 68, Visible = false };
+    private readonly Label code = new() { Dock = DockStyle.Top, Height = 68, Visible = false };
     private readonly Button create = new() { Text = "Create code", AutoSize = true };
     private readonly ComboBox addresses;
 
@@ -48,6 +48,8 @@ internal sealed class ConsolePairDialog : Form
     internal async Task<bool> Pair(Form owner, CancellationTokenSource stop)
     {
         using var cert = ShareTrust.Identity(LanPairing.Folder, true);
+        var clipboard = new SecretClipboard();
+        FormClosing += (_, _) => clipboard.Clear();
         using var timer = new System.Windows.Forms.Timer { Interval = 250 };
         Task? pending = null;
         bool paired = false;
@@ -59,8 +61,8 @@ internal sealed class ConsolePairDialog : Form
         {
             if (pending != null)
             {
-                try { Clipboard.SetText(code.Text); create.Text = "Copied"; }
-                catch (Exception) { code.SelectAll(); code.Focus(); }
+                create.Text = !stop.IsCancellationRequested && clipboard.Copy(Handle, code.Text)
+                    ? "Copied" : "Copy failed · Retry";
                 return;
             }
             if (addresses.SelectedItem is not IPAddress address || stop.IsCancellationRequested) return;
