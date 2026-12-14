@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
 
     private bool CanStart(Server s) => s.Protocol switch {
         Protocol.ConsoleOnly => PairedConsole(s) != null,
+        Protocol.RDP when s.PromptInWindows => false,
         Protocol.RDP or Protocol.SSH => vault.SignInFor(s) is SavedSignIn.Hello or SavedSignIn.Pin,
         _ => false
     };
@@ -268,9 +269,11 @@ public sealed partial class MainWindow : Window
             (s.Protocol == Protocol.RDP ? $"\n\nLocal resources\n{s.Sharing}" :
              s.Protocol == Protocol.SSH ? $"\n\nAuthentication\n{(s.KeyPath.Length > 0 ? "Private key" : "Password")}" :
              $"\n\nMode\n{(s.ViewOnly ? "View only" : "Interactive")}");
-        var saved = active || s.Protocol is not (Protocol.RDP or Protocol.SSH) ? SavedSignIn.None : vault.SignInFor(s);
+        bool prompt = s.Protocol == Protocol.RDP && s.PromptInWindows;
+        var saved = active || prompt || s.Protocol is not (Protocol.RDP or Protocol.SSH) ? SavedSignIn.None : vault.SignInFor(s);
         consolePrimary = !active && (direct || paired != null && LanFirst(s));
-        ConnectButton.Content = active ? "Show session" : consolePrimary ? paired != null ? "Connect console" : "Pair console" : saved switch
+        ConnectButton.Content = active ? "Show session" : consolePrimary ? paired != null ? "Connect console" : "Pair console" :
+            prompt ? "Connect with Windows prompt" : saved switch
         {
             SavedSignIn.Hello => "Connect with Windows Hello",
             SavedSignIn.Pin => "Connect with MyRDP PIN",
@@ -287,8 +290,8 @@ public sealed partial class MainWindow : Window
         StartupCheck.IsChecked = preferences.OpensAtStartup(s);
         CredentialButton.Content = saved == SavedSignIn.None ? "Save password" : "Manage saved password";
         EditButton.Visibility = FavoriteButton.Visibility = DeleteButton.Visibility = VisibilityFor(!active);
-        CredentialButton.Visibility = VisibilityFor(!active && s.Protocol is (Protocol.RDP or Protocol.SSH));
-        BrowseButton.Visibility = VisibilityFor(!active && s.Protocol is (Protocol.RDP or Protocol.SSH) && s.KeyPath.Length == 0);
+        CredentialButton.Visibility = VisibilityFor(!active && !prompt && s.Protocol is (Protocol.RDP or Protocol.SSH));
+        BrowseButton.Visibility = VisibilityFor(!active && !prompt && s.Protocol is (Protocol.RDP or Protocol.SSH) && s.KeyPath.Length == 0);
         FavoriteButton.Content = s.Favorite ? "Remove from favorites" : "Add to favorites";
     }
 
@@ -307,7 +310,7 @@ public sealed partial class MainWindow : Window
             File.Exists(LanPeer.FileName(App.Folder, server))) File.Delete(LanPeer.FileName(App.Folder, server));
         if (agentTarget?.Id == server.Id && (remove || agentTarget != server)) RevokeAgent();
         if (library.Servers.Any(s => s.Id == server.Id && preferences.OpensAtStartup(s)) &&
-            (remove || !preferences.OpensAtStartup(server)))
+            (remove || server.PromptInWindows || !preferences.OpensAtStartup(server)))
         {
             preferences.SetStartup(null);
             SavePreferences();
@@ -338,7 +341,7 @@ public sealed partial class MainWindow : Window
         if (Selected is not { } s) return;
         await Guard(async () =>
         {
-            if (!await Confirm("Remove server?", $"Remove {s.Name} ({s.Address}) from the library? Open sessions stay connected.", "Remove")) return;
+            if (!await Confirm("Remove server?", $"Remove {s.Name} ({s.Address}) from the library? Open sessions stay connected.", "Remove", explicitChoice: true)) return;
             if (vault.MayContain(s)) await Secret(s, true, null);
             Save(s, true);
         });

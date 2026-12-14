@@ -68,7 +68,8 @@ public sealed partial class MainWindow
         if (choices.Length == 0) search.Visibility = Visibility.Collapsed;
         var result = await Ask(picking ? "Browse vault" : "Vault credentials", panel,
             choices.Length == 0 ? "" : picking ? "Use credential" : "Edit", "Add credential", picking ? "Cancel" : "Close",
-            () => SelectedChoice() == null ? "Select a credential first." : null);
+            () => SelectedChoice() == null ? "Select a credential first." : null,
+            defaultButton: choices.Length == 0 ? ContentDialogButton.Secondary : ContentDialogButton.Primary);
         if (generation != lockGeneration || result == ContentDialogResult.None) return null;
         var selected = result == ContentDialogResult.Primary ? SelectedChoice() : null;
         if (picking && selected != null) return selected;
@@ -81,9 +82,9 @@ public sealed partial class MainWindow
         var name = new TextBox { Header = "Credential name", PlaceholderText = "For example, Office administrator",
             Text = choice?.Name ?? "", MaxLength = 128 };
         var user = new TextBox { Header = "Username", Text = choice?.User ?? "", IsReadOnly = choice != null };
-        var password = new PasswordBox { Header = choice == null ? "Password" : "New password (leave blank to keep)",
-            PasswordRevealMode = PasswordRevealMode.Hidden };
-        var panel = new StackPanel { Spacing = 9, Children = { name, user, password } };
+        var password = new PasswordFields();
+        if (choice != null) password.First.Header = "New password (leave both blank to keep)";
+        var panel = new StackPanel { Spacing = 9, Children = { name, user, password.First, password.Repeat } };
         if (choice != null)
             panel.Children.Add(Label(choice.Source != null ? "Saving makes this password reusable and keeps the original connection linked."
                 : $"Password changes apply to all linked connections ({choice.Connections.Length}).", 13));
@@ -91,7 +92,7 @@ public sealed partial class MainWindow
         {
             if (string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(user.Text) ||
                 (name.Text + user.Text).Any(char.IsControl)) return "Enter a credential name and username.";
-            if (choice == null && password.Password.Length == 0) return "Enter a password.";
+            if (password.Check(optional: choice != null) is string error) return error;
             if (choices.Any(c => c.Source == null && c.Id != choice?.Id && c.Name.Equals(name.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
                 return "This credential name is already in use.";
             return null;
@@ -103,11 +104,10 @@ public sealed partial class MainWindow
             if (result == ContentDialogResult.None || generation != lockGeneration) return null;
             var label = name.Text.Trim();
             var account = user.Text.Trim();
-            string secret = password.Password;
-            password.Password = "";
+            string secret = password.Take();
             if (result == ContentDialogResult.Secondary && choice != null)
             {
-                if (!await Confirm("Delete credential?", $"Remove “{choice.Name}” and its saved sign-in from {choice.Connections.Length} connection(s)? The connections will stay in your library.", "Delete")
+                if (!await Confirm("Delete credential?", $"Remove “{choice.Name}” and its saved sign-in from {choice.Connections.Length} connection(s)? The connections will stay in your library.", "Delete", explicitChoice: true)
                     || generation != lockGeneration) return null;
                 var startup = StartupTarget();
                 await Verified("Delete " + choice.Name, (hello, pin) => { vault.Delete(choice, hello, pin); return true; });
@@ -124,6 +124,6 @@ public sealed partial class MainWindow
             return await Verified("Save " + label + " in the vault", (hello, pin) =>
                 vault.Store(choice, label, account, secret, hello, pin));
         }
-        finally { password.Password = ""; DisplaySelection(); }
+        finally { password.Clear(); DisplaySelection(); }
     }
 }

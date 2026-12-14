@@ -20,6 +20,8 @@ internal sealed record Server
     public bool Favorite { get; init; }
     public string Gateway { get; init; } = "";
     public string KeyPath { get; init; } = "";
+    // A sign-in preference only. Toggling it must preserve the bound vault entry.
+    public bool PromptInWindows { get; init; }
     public bool Clipboard { get; init; }
     public bool Drives { get; init; }
     public bool Printers { get; init; }

@@ -153,13 +153,14 @@ public sealed partial class MainWindow
             return;
         }
         if (text.AsSpan().ContainsAny('\r', '\n') && !await Confirm("Paste multiple lines?",
-            $"The text contains line breaks that could run commands immediately on {live.Server.Address}.", "Paste")) return;
+            $"The text contains line breaks that could run commands immediately on {live.Server.Address}.", "Paste", explicitChoice: true)) return;
         if (generation == lockGeneration && ActiveSession == live && live.Surface == terminal && live.State.Phase == Phase.Connected)
             terminal.Paste(text);
     }
 
     private async Task<string?> Password(Server server, bool saved)
     {
+        if (WindowsPrompt(server)) return null;
         if (saved && vault.MayContain(server) && await Secret(server) is string secret) return secret;
         if (server.Protocol != Protocol.SSH) return null;
         if (saved && server.KeyPath.Length != 0)
@@ -178,6 +179,9 @@ public sealed partial class MainWindow
     }
 
     private bool signingIn;
+    private bool WindowsPrompt(Server server) => server.Protocol == Protocol.RDP &&
+        (server.PromptInWindows || library.Servers.Any(s => s.Id == server.Id && s.PromptInWindows));
+
     // A reconnect, an agent or an awaiting sign-in may still hold the old profile.
     private bool RdpBlocked(Server server) => server.Protocol == Protocol.RDP &&
         library.Servers.Any(s => s.Id == server.Id && s.Protocol == Protocol.ConsoleOnly);
@@ -204,6 +208,7 @@ public sealed partial class MainWindow
         {
             int generation = lockGeneration;
             if (!await ConfirmSharing(s, setupTools) || generation != lockGeneration || !Current()) return;
+            if (startup && StartupTarget() != s) return;
             password = startup ? await Secret(s) : await Password(s, saved);
             if (generation != lockGeneration || !Current() || startup && (password == null || StartupTarget() != s)) return;
             if (!startup && !background && !setupTools && s.Protocol == Protocol.RDP &&
@@ -252,6 +257,7 @@ public sealed partial class MainWindow
     {
         if (RdpBlocked(server) || server.Protocol == Protocol.ConsoleOnly)
             throw new InvalidOperationException("Console only requires a paired Companion.");
+        if (WindowsPrompt(server)) password = null;
         bool shared = server.Protocol == Protocol.Companion;
         bool consoleOnly = pairedProfile?.Protocol == Protocol.ConsoleOnly;
         var live = new Live(server, library.Servers.Any(s => s.Identity == server.Identity)) { UsedSavedPassword = !shared && password != null };

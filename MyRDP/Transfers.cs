@@ -28,7 +28,7 @@ public sealed partial class MainWindow
                     result.TrySetResult(fingerprint == saved);
                     return;
                 }
-                bool accept = await Confirm("Verify SSH server", $"Check the fingerprint with the administrator before trusting {server.Address}.\n\n{fingerprint}", "Trust this key");
+                bool accept = await Confirm("Verify SSH server", $"Check the fingerprint with the administrator before trusting {server.Address}.\n\n{fingerprint}", "Trust this key", explicitChoice: true);
                 if (!accept || token.IsCancellationRequested) { result.TrySetResult(false); return; }
                 known = ReadKeys();
                 if (known.TryAdd(server.Address, fingerprint))
@@ -64,7 +64,7 @@ public sealed partial class MainWindow
                 throw new FormatException("Invalid Windows filename.");
             local = Path.Combine(folder.Path, name);
         }
-        if (!await Confirm(upload ? "Upload file?" : "Download file?", $"{host.Address}\n\nLocal   {local}\nRemote   {remote}\n\nAn existing destination will be replaced only after a successful transfer.", "Continue")) return;
+        if (!await Confirm(upload ? "Upload file?" : "Download file?", $"{host.Address}\n\nLocal   {local}\nRemote   {remote}\n\nAn existing destination will be replaced only after a successful transfer.", "Continue", explicitChoice: true)) return;
         string? password = await Password(host, library.Servers.Any(s => s.Identity == host.Identity));
         if (live != ActiveSession || live.State.Phase != Phase.Connected) return;
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(live.Stop.Token);

@@ -215,7 +215,7 @@ internal sealed partial class RdpSurface : IConnection
         var a = Client.AdvancedSettings9;
         a.EnableWindowsKey = 1;
         a.RDPPort = server.Port;
-        bool interactive = password == null;
+        bool interactive = server.PromptInWindows || password == null;
         // Windows checks the certificate on the actual connection. Level 2 shows
         // its warning and remembers the user's choice for the presented certificate.
         a.AuthenticationLevel = interactive || server.Gateway.Length == 0 ? 2u : 1u;
@@ -235,7 +235,7 @@ internal sealed partial class RdpSurface : IConnection
         secure.AllowPromptingForCredentials = true;
         secure.PromptForCredentials = interactive;
         secure.PromptForCredsOnClient = true;
-        if (password != null) secure.ClearTextPassword = password;
+        if (!interactive) secure.ClearTextPassword = password!;
         if (server.Gateway.Length > 0)
         {
             var g = Client.TransportSettings2;
@@ -321,7 +321,7 @@ internal sealed partial class RdpSurface : IConnection
                 report(new(Phase.Reconnecting, $"Waiting for network · {e.attemptCount} of {Status.RetryLimit}"));
         };
         Client.OnAutoReconnected += (_, _) => { if (reconnecting) Ready(); };
-        bool interactive = password == null;
+        bool interactive = server.PromptInWindows || password == null;
         Client.OnLogonError += (_, e) => logonError = e.lError;
         Client.OnFatalError += (_, e) => fatalError = e.errorCode;
         Client.OnDisconnected += (_, e) =>

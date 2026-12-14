@@ -9,7 +9,7 @@ Windows x64 desktop client built with C# and WinUI 3. Windows supplies the Remot
 - MyRDP checks [GitHub Releases](https://github.com/preseznik/MyRDP/releases) on startup by default. Change this in **Settings** or select **Check for updates** there. Checks use the public GitHub API without account credentials. A private repository or draft-only release has no public update feed.
 - Close your session tabs and select **Download and install**. MyRDP verifies the release signature against a built-in public key, then checks the URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
 
-For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.12.0` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
+For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.12.1` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
 - Windows **Installed apps** removes the installed client. Profiles, vault data, pairings and preferences remain under `%LOCALAPPDATA%\MyRDP`.
 
 ## First connection
@@ -60,11 +60,15 @@ The first reusable entry upgrades the encrypted vault format. Use MyRDP 0.12.0 o
 
 ## Saved sign-in
 
-1. In **Add server** or **Edit connection**, enter the remote username and check **Save password securely**. Enter the remote account password, select **Save** and choose Windows Hello or a MyRDP PIN when creating the vault. An existing profile also has a **Save password** button in Details.
+1. In **Add server** or **Edit connection**, enter the remote username and check **Save password securely**. Enter the remote account password twice, select **Save** and choose Windows Hello or a MyRDP PIN when creating the vault. An existing profile also has a **Save password** button in Details.
 2. Choose **Connect with Windows Hello** or **Connect with RDP** if LAN is your default. After any resource-sharing confirmation, verify once to start the session. **Sign in once** skips the vault. To replace or forget a password choose **Manage saved password**.
 3. Optionally check **Connect when MyRDP opens** on one saved connection. For RDP and SSH the app asks for verification before connecting. Cancel to stay in the library. Changing the account, target or requested resources clears this choice.
 
 Windows encrypts saved passwords for this account. Hello verifies you inside MyRDP. Other software running as you may be able to decrypt the data without Hello. A MyRDP PIN adds a separate secret to the encryption. Switching to Hello in **Vault settings** removes that extra protection after verifying both. Quick connect never saves a password.
+
+When saving or replacing a password or SSH key passphrase, enter it twice. Leave both password fields blank to rename a vault credential without changing its password. Press **Enter** for the highlighted dialog action. Deleting a credential or resetting the vault requires an explicit choice.
+
+If Windows refuses saved credentials for an RDP server, select **Edit connection → Always prompt in Windows → Save**. MyRDP keeps the username and vault entry, clears startup sign-in for that profile and opens Windows Security for the password. This respects [Windows credential delegation policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp#allowsavedcredentials). Clear the option to use the saved password again.
 
 ## RDP certificate warnings
 
@@ -277,7 +281,7 @@ $env:PYTHONPATH = "$PWD\artifacts\python"
 python .\tests\loopback.py .\artifacts\verify\local1\MyRDP.exe
 ```
 
-For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.12.0 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.12.0` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
+For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.12.1 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.12.1` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
 
 Use the stable release tag `v<major>.<minor>.<patch>` and keep the asset name `MyRDP-Setup-x64.exe`. The updater uses [GitHub’s latest published stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and the [asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Drafts and prereleases do not trigger updates.
 

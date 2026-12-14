@@ -409,7 +409,7 @@ public sealed partial class MainWindow
                         if (action is "copy" or "delete")
                         {
                             string verb = action == "copy" ? "Copy" : "Delete";
-                            if (!await Confirm($"{verb} {name}?", $"{live.Server.Address}  ·  {live.Server.User}\n{destination}\n\nSHA-256\n{tool.Hash}", verb)) return;
+                            if (!await Confirm($"{verb} {name}?", $"{live.Server.Address}  ·  {live.Server.User}\n{destination}\n\nSHA-256\n{tool.Hash}", verb, explicitChoice: action == "delete")) return;
                         }
                         if (!Current() || request.IsCancellationRequested || !link.Enabled) return;
                         commands.Visibility = Visibility.Collapsed;

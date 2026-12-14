@@ -123,7 +123,7 @@ public sealed partial class MainWindow
             Label("Access continues in other tabs and while minimized. Take over pauses access. Locking Windows revokes the key. Sign-in and remote approvals still apply.")
         } };
         if (existing) scope.Children.Add(Label($"Issuing a key revokes the key for {agentTarget?.Address}."));
-        var choice = await Ask("Agent access", scope, "Issue key", existing ? "Revoke current key" : "");
+        var choice = await Ask("Agent access", scope, "Issue key", existing ? "Revoke current key" : "", defaultButton: ContentDialogButton.Close);
         if (choice == ContentDialogResult.Secondary) { RevokeAgent(); return; }
         if (choice != ContentDialogResult.Primary || generation != lockGeneration || !library.Servers.Contains(target)) return;
         RevokeAgent();
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
         } };
         try
         {
-            var prompt = Ask("Key for " + target.Address, panel, "Revoke key", cancel: "Done");
+            var prompt = Ask("Key for " + target.Address, panel, "Revoke key", cancel: "Done", defaultButton: ContentDialogButton.Close);
             var dialog = keyDialog = currentDialog;
             using var cancel = grant.Token.Register(() => DispatcherQueue.TryEnqueue(() => {
                 if (currentDialog == dialog) dialog?.Hide();
@@ -229,7 +229,7 @@ public sealed partial class MainWindow
         catch (TimeoutException) { }
         if (!Current() || tab.State.Phase != Phase.Connected) return false;
         if (await Ask("Companion unavailable", "The agent can still view or operate the desktop according to the permissions you selected.",
-                "Issue without graphics") != ContentDialogResult.Primary) return false;
+                "Issue without graphics", defaultButton: ContentDialogButton.Close) != ContentDialogResult.Primary) return false;
         rights = rights with { Graphics = false };
         return Current() && tab.State.Phase == Phase.Connected;
     }
@@ -305,7 +305,7 @@ public sealed partial class MainWindow
             var decision = Ask("Agent request", Account(server) + (diagnostics
                 ? "\n\nRequest companion access and share graphics capabilities? A background connection may open if allowed."
                 : $"\n\nReuse or open this {server.Protocol} connection in the background? The agent receives only the request status."),
-                diagnostics ? "Share results once" : "Connect once", cancel: "Decline");
+                diagnostics ? "Share results once" : "Connect once", cancel: "Decline", defaultButton: ContentDialogButton.Close);
             var dialog = currentDialog;
             using var cancel = token.Register(() => DispatcherQueue.TryEnqueue(() => {
                 if (currentDialog == dialog) dialog?.Hide();

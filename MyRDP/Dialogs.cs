@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     private ContentDialog? currentDialog;
     private bool dialogOpen => currentDialog != null;
     private async Task<ContentDialogResult> Ask(string title, object content, string primary, string secondary = "", string cancel = "Cancel",
-        Func<string?>? validate = null)
+        Func<string?>? validate = null, ContentDialogButton? defaultButton = null)
     {
         if (dialogOpen) return ContentDialogResult.None;
         ActiveSession?.Surface?.Show(false);
@@ -22,7 +22,8 @@ public sealed partial class MainWindow
                 Children = { content is UIElement element ? element : Label(content.ToString()!), message } };
             var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = title, Content = new ScrollViewer { Content = panel,
                 MaxHeight = Math.Max(140, Root.ActualHeight - 230) }, PrimaryButtonText = primary, SecondaryButtonText = secondary,
-                CloseButtonText = cancel, DefaultButton = ContentDialogButton.None };
+                CloseButtonText = cancel, DefaultButton = defaultButton ?? (primary.Length != 0 ? ContentDialogButton.Primary :
+                    cancel.Length != 0 ? ContentDialogButton.Close : ContentDialogButton.None) };
             dialog.PrimaryButtonClick += (_, e) =>
             {
                 if (validate?.Invoke() is string error)
@@ -41,8 +42,9 @@ public sealed partial class MainWindow
         finally { currentDialog = null; ActiveSession?.Surface?.Show(true); }
     }
 
-    private async Task<bool> Confirm(string title, string message, string action) =>
-        await Ask(title, message, action) == ContentDialogResult.Primary;
+    private async Task<bool> Confirm(string title, string message, string action, bool explicitChoice = false) =>
+        await Ask(title, message, action, defaultButton: explicitChoice ? ContentDialogButton.Close : ContentDialogButton.Primary)
+            == ContentDialogResult.Primary;
 
     private async Task Guard(Func<Task> action)
     {
@@ -74,6 +76,34 @@ public sealed partial class MainWindow
     private async void EditServer(object sender, RoutedEventArgs args) => await Guard(() => Editor(Selected, false));
     private async void Quick(object sender, RoutedEventArgs args) => await Guard(() => Editor(null, true));
 
+    // Used only when saving a new secret. A sign-in or vault unlock stays single-entry.
+    private sealed class PasswordFields
+    {
+        public PasswordBox First { get; } = new() { Header = "Password", PasswordRevealMode = PasswordRevealMode.Hidden };
+        public PasswordBox Repeat { get; } = new() { Header = "Confirm password", PasswordRevealMode = PasswordRevealMode.Hidden };
+
+        public void SetKey(bool key)
+        {
+            First.Header = key ? "Private key passphrase" : "Password";
+            Repeat.Header = key ? "Confirm passphrase" : "Confirm password";
+        }
+
+        public string? Check(bool optional = false)
+        {
+            if (First.Password != Repeat.Password) return "The two entries don’t match. Enter the same value twice.";
+            return !optional && First.Password.Length == 0 ? "Enter the password or passphrase twice." : null;
+        }
+
+        public string Take()
+        {
+            var value = First.Password;
+            Clear();
+            return value;
+        }
+
+        public void Clear() => First.Password = Repeat.Password = "";
+    }
+
     private async Task Editor(Server? original, bool quick, bool savingPassword = false, bool consoleOnly = false,
         VaultChoice? selectedCredential = null)
     {
@@ -85,11 +115,12 @@ public sealed partial class MainWindow
         var host = new TextBox { Header = "Server", PlaceholderText = "server.example.com or [IPv6]:port", Text = source.Host };
         var port = new TextBox { Header = "Port", Text = source.Port.ToString() };
         var user = new TextBox { Header = "Username", Text = source.User };
+        var windowsPrompt = new CheckBox { Content = "Always prompt in Windows", IsChecked = source.PromptInWindows };
+        var promptHint = Label("For PCs that reject saved credentials. Enter the password in Windows Security each time. This skips the vault and turns off startup sign-in.", 13);
         var stored = !quick && vault.MayContain(source);
         var remember = new CheckBox { Content = stored ? "Replace saved password" : "Save password securely",
             IsChecked = savingPassword };
-        var password = new PasswordBox { Header = source.KeyPath == "" ? "Password" : "Private key passphrase",
-            PasswordRevealMode = PasswordRevealMode.Hidden };
+        var password = new PasswordFields();
         var hint = Label("Connect using Windows Hello or your existing MyRDP PIN.", 13);
         bool browsing = false;
         var browseVault = ActionButton("Browse vault", (_, _) =>
@@ -100,7 +131,7 @@ public sealed partial class MainWindow
         var selectedLabel = Label("", 13);
         var clearChoice = new Button { Content = "Undo selection" };
         var vaultButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { browseVault, clearChoice } };
-        var signIn = new StackPanel { Spacing = 5, Children = { vaultButtons, selectedLabel, remember, password, hint } };
+        var signIn = new StackPanel { Spacing = 5, Children = { vaultButtons, selectedLabel, remember, password.First, password.Repeat, hint } };
         string manualUser = user.Text;
         clearChoice.Click += (_, _) => SetChoice(null);
         void SetChoice(VaultChoice? choice)
@@ -117,8 +148,8 @@ public sealed partial class MainWindow
         }
         void ShowPassword()
         {
-            password.Visibility = VisibilityFor(remember.IsChecked == true);
-            if (remember.IsChecked != true) password.Password = "";
+            password.First.Visibility = password.Repeat.Visibility = VisibilityFor(remember.IsChecked == true);
+            if (remember.IsChecked != true) password.Clear();
         }
         remember.Click += (_, _) => ShowPassword();
         SetChoice(selectedCredential);
@@ -194,10 +225,11 @@ public sealed partial class MainWindow
             SelectedIndex = (defaults.TerminalSize - 12) / 3, Visibility = VisibilityFor(!quick) };
         var ssh = new StackPanel { Spacing = 5, Children = { key, browse, font } };
         var view = new CheckBox { Content = "View only in TigerVNC", IsChecked = source.ViewOnly };
-        var panel = new StackPanel { Spacing = 8, Children = { name, protocol, host, port, user, signIn, console, groupFields, rdp, defaultsPanel, ssh, view } };
+        var panel = new StackPanel { Spacing = 8, Children = { name, protocol, host, port, user, windowsPrompt, promptHint, signIn, console, groupFields, rdp, defaultsPanel, ssh, view } };
         if (!quick && defaults != new ConnectionDefaults())
             panel.Children.Add(Label("Changing the connection address, account or sign-in method resets its display and terminal preferences.", 13));
         Protocol Mode() => protocol.SelectedIndex == 3 ? Protocol.ConsoleOnly : (Protocol)protocol.SelectedIndex;
+        bool Prompt() => !quick && Mode() == Protocol.RDP && windowsPrompt.IsChecked == true;
         ConsolePairing? code = null;
         WinRmSetup? setup = null;
         void Fields()
@@ -214,15 +246,24 @@ public sealed partial class MainWindow
             ssh.Visibility = VisibilityFor(Mode() == Protocol.SSH);
             view.Visibility = VisibilityFor(Mode() == Protocol.VNC);
             user.Visibility = VisibilityFor(Mode() is Protocol.RDP or Protocol.SSH);
-            signIn.Visibility = VisibilityFor(!quick && Mode() is (Protocol.RDP or Protocol.SSH));
+            windowsPrompt.Visibility = VisibilityFor(!quick && Mode() == Protocol.RDP);
+            promptHint.Visibility = VisibilityFor(Prompt());
+            signIn.Visibility = VisibilityFor(!quick && !Prompt() && Mode() is (Protocol.RDP or Protocol.SSH));
             bool useKey = Mode() == Protocol.SSH && !string.IsNullOrWhiteSpace(key.Text);
             vaultButtons.Visibility = VisibilityFor(!useKey);
-            password.Header = useKey ? "Private key passphrase" : "Password";
+            password.SetKey(useKey);
         }
+        windowsPrompt.Checked += (_, _) =>
+        {
+            remember.IsChecked = false;
+            SetChoice(null);
+            Fields();
+        };
+        windowsPrompt.Unchecked += (_, _) => Fields();
         protocol.SelectionChanged += (_, _) =>
         {
             SetChoice(null);
-            password.Password = "";
+            password.Clear();
             winRm.Clear();
             pairCode.Password = "";
             port.Text = Server.DefaultPort(Mode()).ToString();
@@ -233,10 +274,10 @@ public sealed partial class MainWindow
         key.TextChanged += (_, _) =>
         {
             SetChoice(null);
-            password.Password = "";
+            password.Clear();
             Fields();
         };
-        bool SaveSecret() => !quick && Mode() is (Protocol.RDP or Protocol.SSH) && remember.IsChecked == true;
+        bool SaveSecret() => !quick && !Prompt() && Mode() is (Protocol.RDP or Protocol.SSH) && remember.IsChecked == true;
         Server? edited = null;
         string? Check()
         {
@@ -265,13 +306,13 @@ public sealed partial class MainWindow
                 bool desktop = Mode() == Protocol.RDP;
                 edited = source with { Host = address.Host, Port = address.Port, Name = string.IsNullOrWhiteSpace(name.Text) ? address.Host : name.Text.Trim(),
                     Protocol = Mode(), User = Mode() is Protocol.RDP or Protocol.SSH ? user.Text.Trim() : "", Group = groupName,
+                    PromptInWindows = Prompt(),
                     Gateway = desktop ? gateway.Text.Trim().ToLowerInvariant() : "", KeyPath = Mode() == Protocol.SSH ? key.Text.Trim() : "",
                     Clipboard = desktop && clipboard.IsChecked == true, Drives = desktop && drives.IsChecked == true,
                     Printers = desktop && printers.IsChecked == true, Microphone = desktop && microphone.IsChecked == true, ViewOnly = view.IsChecked == true };
                 if (setup == null) edited.Validate();
                 if (SaveSecret() && edited.User.Length == 0) return "Enter the username for this saved password.";
-                if (SaveSecret() && password.Password.Length == 0) return "Enter a password or clear the save option.";
-                return null;
+                return SaveSecret() ? password.Check() : null;
             }
             catch (Exception e) when (e is FormatException or InvalidDataException) { return e.Message; }
         }
@@ -312,7 +353,7 @@ public sealed partial class MainWindow
                 edited.Validate();
                 if (generation != lockGeneration || original != null && !library.Servers.Contains(source)) return;
             }
-            if (selectedCredential != null)
+            if (selectedCredential != null && !Prompt())
             {
                 var chosen = selectedCredential;
                 await Verified($"Use {chosen.Name} for {Account(edited!)}", (hello, pin) =>
@@ -324,9 +365,7 @@ public sealed partial class MainWindow
             else if (SaveSecret())
             {
                 if (generation != lockGeneration) throw new OperationCanceledException();
-                var value = password.Password;
-                password.Password = "";
-                await SavePassword(edited!, value, source);
+                await SavePassword(edited!, password.Take(), source);
             }
             else if (library.Servers.Contains(source) && source.Identity != edited!.Identity && vault.MayContain(source))
             {
@@ -366,7 +405,7 @@ public sealed partial class MainWindow
                     SaveDefaults(edited, new(TerminalSize: 12 + 3 * font.SelectedIndex));
             }
         }
-        finally { password.Password = ""; pairCode.Password = ""; winRm.Clear(); }
+        finally { password.Clear(); pairCode.Password = ""; winRm.Clear(); }
     }
 
     private async Task<bool> ConfirmSharing(Server server, bool setupTools = false)
@@ -504,7 +543,7 @@ public sealed partial class MainWindow
                 }
                 finally { input.Password = ""; }
             }
-            else if (choice == ContentDialogResult.Secondary && await Confirm("Delete all saved credentials?", "This cannot be undone.", "Delete credentials"))
+            else if (choice == ContentDialogResult.Secondary && await Confirm("Delete all saved credentials?", "This cannot be undone.", "Delete credentials", explicitChoice: true))
             {
                 vault.Reset();
                 if (StartupTarget()?.Protocol != Protocol.ConsoleOnly) preferences.SetStartup(null);
@@ -520,22 +559,21 @@ public sealed partial class MainWindow
     {
         if (Selected is not { } s) return;
         if (s.User.Length == 0) { await Editor(s, false, true); return; }
-        var field = new PasswordBox { Header = s.KeyPath == "" ? "Password" : "Key passphrase", PasswordRevealMode = PasswordRevealMode.Hidden };
+        var password = new PasswordFields();
+        password.SetKey(s.KeyPath.Length > 0);
         int generation = lockGeneration;
         try
         {
             bool stored = vault.MayContain(s);
-            var panel = new StackPanel { Spacing = 8, Children = { field } };
+            var panel = new StackPanel { Spacing = 8, Children = { password.First, password.Repeat } };
             if (stored && s.KeyPath.Length == 0)
                 panel.Children.Add(Label("Changes here affect only this connection. To update a shared password everywhere, open Vault credentials.", 13));
             var result = await Ask(Account(s), panel, stored ? "Replace" : "Save", stored ? "Forget" : "",
-                validate: () => field.Password.Length == 0 ? "Enter a credential." : null);
+                validate: () => password.Check());
             if (result == ContentDialogResult.None || generation != lockGeneration) return;
             if (result == ContentDialogResult.Primary)
             {
-                string secret = field.Password;
-                field.Password = "";
-                await SavePassword(s, secret);
+                await SavePassword(s, password.Take());
             }
             else
             {
@@ -544,6 +582,6 @@ public sealed partial class MainWindow
             }
             DisplaySelection();
         }
-        finally { field.Password = ""; }
+        finally { password.Clear(); }
     });
 }

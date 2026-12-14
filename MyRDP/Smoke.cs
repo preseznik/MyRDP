@@ -267,9 +267,10 @@ public sealed partial class MainWindow
             await Task.Delay(300);
             await ChooseMenu(indicators[sample.Id].Item, "Remove server");
             Check(Selected == sample && currentDialog?.Title.ToString() == "Remove server?", "Tree context menu selects target and confirms removal");
-            currentDialog!.Hide();
-            await Task.Delay(300);
-            Check(library.Servers.Contains(sample), "Cancelling menu removal preserves the connection");
+            await Task.Delay(250);
+            DialogEnter();
+            for (int i = 0; i < 40 && dialogOpen; i++) await Task.Delay(50);
+            Check(!dialogOpen && library.Servers.Contains(sample), "Enter defaults to Cancel on the removal prompt");
             var entry = indicators[sample.Id].Item;
             await ChooseMenu(entry, "View existing desktop");
             var sharingPanel = (StackPanel)((StackPanel)((ScrollViewer)currentDialog!.Content).Content).Children[0];
@@ -410,16 +411,28 @@ public sealed partial class MainWindow
             await Capture("save-password", currentDialog);
             var disposable = Guid.NewGuid().ToString("N");
             secretField.Password = disposable;
+            var repeat = editContent.Children.OfType<StackPanel>().SelectMany(x => x.Children.OfType<PasswordBox>())
+                .Single(x => x.Header.ToString() == "Confirm password");
+            var editorDialog = currentDialog!;
+            Invoke(FindButton(editorDialog, "Save")!);
+            await Task.Delay(200);
+            Check(currentDialog == editorDialog && editorDialog.DefaultButton == ContentDialogButton.Primary && !vault.MayContain(sample),
+                "Missing confirmation blocks saving a connection before vault access");
+            repeat.Password = disposable;
             Invoke(FindButton(currentDialog!, "Save")!);
             (await PinPrompt()).Password = "60382917";
             Invoke(FindButton(currentDialog!, "Unlock")!);
             await editPassword.WaitAsync(TimeSpan.FromSeconds(8));
             var saved = Selected!;
             Check(saved.User == "demo" && vault.SignInFor(saved) == SavedSignIn.Pin &&
-                secretField.Password == "" && !File.ReadAllText(libraryFile).Contains(disposable), "Save password from Edit without profile plaintext");
+                secretField.Password == "" && repeat.Password == "" && !File.ReadAllText(libraryFile).Contains(disposable),
+                "Save password from Edit without profile plaintext");
             var resolve = Password(saved, true);
-            (await PinPrompt()).Password = "60382917";
-            Invoke(FindButton(currentDialog!, "Unlock")!);
+            var unlockField = await PinPrompt();
+            unlockField.Password = "60382917";
+            unlockField.Focus(FocusState.Programmatic);
+            await Task.Delay(250);
+            DialogEnter();
             Check(await resolve.WaitAsync(TimeSpan.FromSeconds(8)) == disposable && !dialogOpen, "Direct verified sign-in without intermediate choice");
             Check(await Password(saved, false) == null && !dialogOpen, "Sign in once bypasses the saved secret");
             await SmokeVault(Check, saved, PinPrompt);
@@ -521,12 +534,13 @@ public sealed partial class MainWindow
             Check(Rows.Items.Count == 2, "Favorites");
             Folders.SelectedIndex = 0;
             var loopback = new Server { Host = "127.0.0.1", Name = "Local test", Port = 1 };
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 bool viaGateway = i == 2;
-                using var surface = new RdpSurface(this, viaGateway ? loopback with { Gateway = "gateway.example" } : loopback, _ => {});
-                bool interactive = i == 0;
-                surface.Configure(interactive ? null : "disposable-smoke-value");
+                var testProfile = viaGateway ? loopback with { Gateway = "gateway.example" } : loopback with { PromptInWindows = i == 3 };
+                using var surface = new RdpSurface(this, testProfile, _ => {});
+                bool interactive = i is 0 or 3;
+                surface.Configure(i == 0 ? null : "disposable-smoke-value");
                 surface.Show(true);
                 surface.Arrange(Rows);
                 var settings = surface.Client.AdvancedSettings9;
