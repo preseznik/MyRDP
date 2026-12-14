@@ -186,7 +186,10 @@ public sealed partial class MainWindow
             var fields = editor.Children.OfType<TextBox>().ToDictionary(t => t.Header.ToString()!);
             fields["Display name"].Text = sample.Name;
             fields["Server"].Text = sample.Host;
-            fields["Group"].Text = sample.Group;
+            var groupFields = editor.Children.OfType<StackPanel>().Single(p => p.Children.OfType<ComboBox>().Any(c => c.Header?.ToString() == "Group"));
+            var groups = groupFields.Children.OfType<ComboBox>().Single();
+            groups.SelectedIndex = groups.Items.Count - 1;
+            groupFields.Children.OfType<TextBox>().Single().Text = sample.Group;
             var mode = editor.Children.OfType<ComboBox>().Single();
             mode.SelectedIndex = 1;
             Check(fields["Port"].Text == "22", "SSH default port");
@@ -197,7 +200,7 @@ public sealed partial class MainWindow
             var button = FindButton(dialog, "Save") ?? throw new InvalidOperationException("No save button.");
             Invoke(button);
             await edit.WaitAsync(TimeSpan.FromSeconds(4));
-            Check(Selected?.Host == sample.Host, "Save through the server editor");
+            Check(Selected?.Host == sample.Host && Selected.Group == sample.Group, "Create a group and save through the server editor");
             sample = Selected! with { Favorite = true };
             Save(sample);
             Save(new() { Name = "Build server", Host = "build-02.lab", Protocol = Protocol.SSH, Port = 22, User = "demo", Group = "Studio", Favorite = true });
@@ -419,6 +422,7 @@ public sealed partial class MainWindow
             Invoke(FindButton(currentDialog!, "Unlock")!);
             Check(await resolve.WaitAsync(TimeSpan.FromSeconds(8)) == disposable && !dialogOpen, "Direct verified sign-in without intermediate choice");
             Check(await Password(saved, false) == null && !dialogOpen, "Sign in once bypasses the saved secret");
+            await SmokeVault(Check, saved, PinPrompt);
             ((IToggleProvider)new CheckBoxAutomationPeer(StartupCheck).GetPattern(PatternInterface.Toggle)).Toggle();
             await Task.Delay(150);
             Check(StartupTarget() == saved && WorkspacePreferences.Load(preferencesFile).OpensAtStartup(saved), "Opt in to one startup PC");

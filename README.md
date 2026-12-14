@@ -9,7 +9,7 @@ Windows x64 desktop client built with C# and WinUI 3. Windows supplies the Remot
 - MyRDP checks [GitHub Releases](https://github.com/preseznik/MyRDP/releases) on startup by default. Change this in **Settings** or select **Check for updates** there. Checks use the public GitHub API without account credentials. A private repository or draft-only release has no public update feed.
 - Close your session tabs and select **Download and install**. MyRDP verifies the release signature against a built-in public key, then checks the URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
 
-For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.11.2` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
+For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.12.0` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
 - Windows **Installed apps** removes the installed client. Profiles, vault data, pairings and preferences remain under `%LOCALAPPDATA%\MyRDP`.
 
 ## First connection
@@ -44,6 +44,19 @@ Right-click a saved connection and choose **Edit connection**. New tabs use its 
 - For machines that must never enter RDP from this profile, set **Protocol → Console only**. **Stream defaults** controls the codec, frame rate, sound and controller settings.
 - For SSH, select a **Terminal text size** of 12, 15, 18 or 21. The default is 15.
 - To keep changes made in a running tab, check **Save as default for this connection** in **Display** or **Stream** before applying. Quick toggles affect the current tab only. Renaming or regrouping preserves defaults. Changing the server, port, account, protocol, gateway or key path clears the previous defaults.
+
+## Groups
+
+In **Add server** or **Edit connection**, choose a **Group** or select **New group…** and enter its name. Saving the connection creates the group. Select **Ungrouped** to remove a connection from its group. A group appears in the sidebar while it has at least one saved connection.
+
+## Reusable credentials
+
+- Open **Vault credentials → Add credential**. Give the login a name, enter its username and password, and save it. You can also reuse an existing connection’s saved password without retyping it.
+- In an RDP or SSH connection, choose **Browse vault**. Search by credential name, username, connection name or address. Select a result and choose **Use credential**. Check the destination and username, then select **Save**. MyRDP verifies access when you browse and again when you authorize the final destination. Cancelling the editor leaves the original assignment intact.
+- In **Vault credentials**, select an entry to see which connections use it. **Edit** updates the shared password for all of them. **Delete** removes their saved sign-ins and keeps the connections. To replace or forget a password for only one connection, use **Manage saved password** in its details.
+- SSH private key passphrases remain tied to their own connection. Quick connect, VNC, console pairing and WinRM setup do not use shared credentials.
+
+The first reusable entry upgrades the encrypted vault format. Use MyRDP 0.12.0 or later to read it. Existing single-connection passwords continue to work.
 
 ## Saved sign-in
 
@@ -264,7 +277,7 @@ $env:PYTHONPATH = "$PWD\artifacts\python"
 python .\tests\loopback.py .\artifacts\verify\local1\MyRDP.exe
 ```
 
-For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.11.2 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.11.2` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
+For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.12.0 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.12.0` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
 
 Use the stable release tag `v<major>.<minor>.<patch>` and keep the asset name `MyRDP-Setup-x64.exe`. The updater uses [GitHub’s latest published stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and the [asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Drafts and prereleases do not trigger updates.
 

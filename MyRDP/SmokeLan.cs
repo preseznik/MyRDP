@@ -58,7 +58,8 @@ public sealed partial class MainWindow
             PairedConsole(saved) is { ViewOnly: false } && field.Password.Length == 0 &&
             !File.ReadAllText(libraryFile).Contains(invite.Code), "Console-only editor redeems a code over pinned TLS without RDP or saving the code");
         check(ConnectButton.Content.ToString() == "Connect console" && LanButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
-            CertificateButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed && CredentialButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed,
+            CertificateButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed && CredentialButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
+            BrowseButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed,
             "Console only hides all RDP and vault actions");
         StartupCheck.IsChecked = true;
         ToggleStartup(StartupCheck, new Microsoft.UI.Xaml.RoutedEventArgs());

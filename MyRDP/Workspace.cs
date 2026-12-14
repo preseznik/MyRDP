@@ -207,6 +207,7 @@ public sealed partial class MainWindow
         menu.Items.Add(new MenuFlyoutSeparator());
         Command(EditButton, EditServer);
         Command(CredentialButton, Credential);
+        Command(BrowseButton, BrowseForConnection);
         Command(CertificateButton, InspectSelected);
         Command(FavoriteButton, ToggleFavorite);
         menu.Items.Add(new MenuFlyoutSeparator());

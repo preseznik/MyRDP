@@ -647,16 +647,60 @@ try
     string vaultFile = Path.Combine(temp, "credentials.dat");
     var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(vaultFile))!.AsObject();
     legacy.Remove("Accounts");
+    legacy.Remove("Version");
     File.WriteAllText(vaultFile, legacy.ToJsonString());
     Check(vault.MayContain(sample), "Legacy vault offers unlock until its first update");
     Check(vault.Access(sample, true, null) == secret, "Windows protected storage round trip");
     Check(vault.Access(sample with { Host = "other.test" }, true, null) == null, "Credential bound to destination");
     Check(!File.ReadAllText(Path.Combine(temp, "credentials.dat")).Contains(secret), "No plaintext at rest");
+    {
+        var ssh = new Server { Protocol = Protocol.SSH, Host = "shell.test", Name = "Build host", Port = 22, User = sample.User };
+        var keyFile = ssh with { Id = Guid.NewGuid(), KeyPath = Path.GetFullPath("test-key") };
+        var profiles = new[] { sample, ssh, keyFile };
+        Reject<UnauthorizedAccessException>(() => vault.Browse(false, null, profiles), "Vault labels require verification");
+        var existing = vault.Browse(true, null, profiles).Single();
+        Check(existing.Source == sample && existing.Matches("DEmo exaMPle") && !existing.Matches(secret),
+            "An old profile password is searchable by username and name without exposing the secret");
+        Reject<UnauthorizedAccessException>(() => vault.Assign(ssh, ssh, existing, false, null), "Linking requires verification");
+        Reject<InvalidOperationException>(() => vault.Assign(keyFile, keyFile, existing, true, null), "Never use shared passwords as private key passphrases");
+        Reject<InvalidOperationException>(() => vault.Assign(changed, sample, existing, true, null), "Prevent silent username substitution");
+        vault.Assign(ssh, ssh, existing, true, null);
+        var reopened = new Vault(temp);
+        var linked = reopened.Browse(true, null, profiles, ssh).Single();
+        Check(linked.Assigned && linked.Source == null && linked.Connections.Length == 2 && linked.Matches("buiLD shell.test") &&
+            reopened.Access(sample, true, null) == secret && reopened.Access(ssh, true, null) == secret,
+            "Promote an existing password and share across RDP and SSH after restart");
+        Check(!reopened.MayContain(ssh with { Host = "another.test" }) && !reopened.MayContain(ssh with { Port = 23 }) &&
+            !reopened.MayContain(ssh with { Id = Guid.NewGuid() }) && reopened.Access(sample with { Gateway = "gw.example" }, true, null) == null,
+            "Shared credentials are still bound to each exact destination");
+        var rotated = Guid.NewGuid().ToString();
+        var renamed = vault.Store(linked, "Team account", sample.User, rotated, true, null);
+        Check(vault.Access(sample, true, null) == rotated && vault.Access(ssh, true, null) == rotated &&
+            new[] { rotated, sample.User, renamed.Name, linked.Id.ToString() }.All(text => !File.ReadAllText(vaultFile).Contains(text)),
+            "Rotate both passwords with no plain labels, links or passwords in the vault index");
+        vault.Access(ssh, true, null, true, secret);
+        Check(vault.Access(ssh, true, null) == secret && vault.Access(sample, true, null) == rotated,
+            "Replacing one password detaches that profile only");
+        vault.Delete(renamed, true, null);
+        Check(!vault.MayContain(sample) && vault.Access(ssh, true, null) == secret, "Deletion only clears linked sign-ins");
+        Reject<InvalidOperationException>(() => vault.Assign(sample, sample, renamed, true, null), "Reject a stale selection");
+        vault.Access(ssh, true, null, true);
+        vault.Access(sample, true, null, true, secret);
+    }
     vault.Access(sample, true, null, true);
     Check(vault.Access(sample, true, null) == null && !vault.MayContain(sample), "Forget credential and update profile index");
     vault.Reset();
     Reject<FormatException>(() => vault.Create("1234"), "Reject weak PIN length");
     vault.Create("12940863");
+    vault.Access(sample, false, "12940863", true, secret);
+    var standalone = vault.Store(null, "Personal vault", changed.User, secret, false, "12940863");
+    Check(standalone.Connections.Length == 0 && !vault.MayContain(changed), "Adding a named password does not authorize a destination");
+    Reject<FormatException>(() => vault.Store(null, "PERSONAL VAULT", changed.User, secret, false, "12940863"), "Reject duplicate credential labels");
+    vault.Assign(changed, sample, standalone, false, "12940863");
+    Check(!vault.MayContain(sample) && vault.SignInFor(changed) == SavedSignIn.Pin &&
+        vault.Access(changed, false, "12940863") == secret, "Assigning a PIN-protected credential changes the account and retires the old link");
+    vault.Access(changed, false, "12940863", true);
+    Check(vault.Browse(false, "12940863", [changed]).Single().Connections.Length == 0, "Forgetting one link keeps its named credential");
     vault.Access(sample, false, "12940863", true, secret);
     Reject<UnauthorizedAccessException>(() => vault.Access(sample, false, "12345678"), "Wrong PIN");
     Check(vault.Access(sample, false, "12940863") == secret, "PIN protected storage");
@@ -664,7 +708,8 @@ try
     Reject<UnauthorizedAccessException>(() => vault.SwitchToHello("00000000", true), "Require old PIN to switch to Hello");
     Check(vault.UsesPin && vault.Access(sample, false, "12940863") == secret, "Failed switch preserves the PIN vault");
     vault.SwitchToHello("12940863", true);
-    Check(!vault.UsesPin && new Vault(temp).Access(sample, true, null) == secret, "Move saved entries to Hello without reset");
+    Check(!vault.UsesPin && new Vault(temp).Access(sample, true, null) == secret &&
+        vault.Browse(true, null, [sample]).Any(c => c.Id == standalone.Id), "Move reusable and personal credentials to Hello without reset");
     vault.Reset();
     vault.Create("12940863");
     for (int i = 0; i < 3; i++)
@@ -672,6 +717,12 @@ try
     Reject<InvalidOperationException>(() => new Vault(temp).Access(sample, false, "12940863"), "Cooldown survives restart");
     vault.Reset();
     Check(!vault.Exists, "Reset clears vault");
+    vault.Create(null, password: secret, initial: standalone);
+    Check(vault.Browse(true, null, []).Single().Id == standalone.Id && !vault.MayContain(changed),
+        "Create a new protected vault and its first reusable credential together");
+    vault.Assign(changed, changed, standalone, true, null);
+    Check(vault.Access(changed, true, null) == secret, "First credential is usable after assignment");
+    vault.Reset();
     string report = Status.Failure(new Exception(secret + sample.Address)).Report(Protocol.RDP);
     Check(!report.Contains(secret) && !report.Contains(sample.Host), "Diagnostic redaction");
     var handshake = Status.Rdp(263, false, new RdpDetails(true, 7, -2, 99, secret + sample.Address));

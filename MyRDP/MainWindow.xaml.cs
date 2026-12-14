@@ -288,6 +288,7 @@ public sealed partial class MainWindow : Window
         CredentialButton.Content = saved == SavedSignIn.None ? "Save password" : "Manage saved password";
         EditButton.Visibility = FavoriteButton.Visibility = DeleteButton.Visibility = VisibilityFor(!active);
         CredentialButton.Visibility = VisibilityFor(!active && s.Protocol is (Protocol.RDP or Protocol.SSH));
+        BrowseButton.Visibility = VisibilityFor(!active && s.Protocol is (Protocol.RDP or Protocol.SSH) && s.KeyPath.Length == 0);
         FavoriteButton.Content = s.Favorite ? "Remove from favorites" : "Add to favorites";
     }
 

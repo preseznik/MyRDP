@@ -73,6 +73,7 @@
                         </ListView>
                         <StackPanel Grid.Row="2" x:Name="LibraryActions" Spacing="6" Margin="4,10,4,0">
                             <Button Content="Import .rdp" Click="Import" HorizontalAlignment="Stretch"/>
+                            <Button Content="Vault credentials" Click="ManageVaultCredentials" HorizontalAlignment="Stretch"/>
                             <Button Content="Vault settings" Click="VaultSettings" HorizontalAlignment="Stretch"/>
                         </StackPanel>
                     </Grid>
@@ -121,6 +122,7 @@
                                 <Button x:Name="OnceButton" Content="Sign in once" HorizontalAlignment="Stretch" Click="SignInOnce"/>
                                 <Button x:Name="CertificateButton" Content="Check certificate" HorizontalAlignment="Stretch" Click="InspectSelected"/>
                                 <Button x:Name="CredentialButton" Content="Save password" HorizontalAlignment="Stretch" Click="Credential"/>
+                                <Button x:Name="BrowseButton" Content="Browse vault" HorizontalAlignment="Stretch" Click="BrowseForConnection"/>
                                 <CheckBox x:Name="StartupCheck" Click="ToggleStartup" HorizontalAlignment="Stretch"
                                           ToolTipService.ToolTip="Choose one startup connection. Verification is still required.">
                                     <TextBlock Text="Connect when MyRDP opens" TextWrapping="Wrap"/>
