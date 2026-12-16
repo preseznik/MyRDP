@@ -26,10 +26,10 @@ public sealed partial class MainWindow
             for (int i = 0; i < 120; i++)
             {
                 if (currentDialog is { IsLoaded: true } dialog && dialog.Title?.ToString() == title &&
-                    ((StackPanel)((ScrollViewer)dialog.Content).Content).Children[0] is StackPanel content && content.IsLoaded)
+                    ((StackPanel)((ScrollViewer)dialog.Content).Content).Children[0] is FrameworkElement { IsLoaded: true } content)
                 {
                     await Task.Delay(150);
-                    return content;
+                    return content as StackPanel ?? EditorColumn(dialog, 0);
                 }
                 await Task.Delay(50);
             }
@@ -72,8 +72,8 @@ public sealed partial class MainWindow
 
         var editing = Editor(null, false);
         var editor = await Form("Add server");
-        editor.Children.OfType<TextBox>().Single(t => t.Header?.ToString() == "Server").Text = "compute.test";
-        var groups = editor.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<ComboBox>()).Single(c => c.Header?.ToString() == "Group");
+        EditorFields(editor)["Server"].Text = "compute.test";
+        var groups = EditorColumn(currentDialog!, 1).Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<ComboBox>()).Single(c => c.Header?.ToString() == "Group");
         groups.SelectedItem = saved.Group;
         check((string)groups.SelectedItem == saved.Group && groups.Items.Cast<string>().Count(g => g == saved.Group) == 1,
             "Group menu includes each existing group once");

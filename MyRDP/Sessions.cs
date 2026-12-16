@@ -187,7 +187,7 @@ public sealed partial class MainWindow
         library.Servers.Any(s => s.Id == server.Id && s.Protocol == Protocol.ConsoleOnly);
 
     private async Task Connect(Server s, bool saved, bool startup = false, Live? replace = null, bool setupTools = false,
-        CancellationToken approval = default, bool background = false)
+        CancellationToken approval = default, bool background = false, bool quickConnect = false)
     {
         s.Validate();
         if (RdpBlocked(s)) throw new InvalidOperationException("This connection is now Console only.");
@@ -218,6 +218,7 @@ public sealed partial class MainWindow
         finally { signingIn = false; }
         if (replace != null && !setupTools) CloseSession(replace.Tab);
         await OpenSession(s, password, setupTools, setupTools ? replace : null, background);
+        if (quickConnect && s.Protocol == Protocol.RDP) RememberResources(s);
     }
 
     private async Task CheckCertificate(Server server, Live? failed = null)

@@ -19,6 +19,19 @@ public sealed partial class MainWindow
 {
     private string smokeClipboard = "";
 
+    private static StackPanel EditorColumn(ContentDialog dialog, int index)
+    {
+        var content = (StackPanel)((ScrollViewer)dialog.Content).Content;
+        return (StackPanel)((Grid)content.Children[0]).Children[index];
+    }
+
+    private static Dictionary<string,TextBox> EditorFields(StackPanel column) => column.Children.OfType<TextBox>()
+        .Concat(column.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>()))
+        .ToDictionary(t => t.Header.ToString()!);
+
+    private static CheckBox[] ResourceChoices(ContentDialog dialog) => EditorColumn(dialog, 1).Children.OfType<StackPanel>()
+        .SelectMany(p => p.Children.OfType<Grid>()).Single().Children.OfType<CheckBox>().ToArray();
+
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(System.Drawing.Point point);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint hwnd, nint dc);
@@ -182,27 +195,75 @@ public sealed partial class MainWindow
             await Task.Delay(500);
             if (edit.IsFaulted) await edit;
             var dialog = currentDialog ?? throw new InvalidOperationException("Editor did not open.");
-            var editor = (StackPanel)((StackPanel)((ScrollViewer)dialog.Content).Content).Children[0];
-            var fields = editor.Children.OfType<TextBox>().ToDictionary(t => t.Header.ToString()!);
+            var editor = EditorColumn(dialog, 0);
+            var fields = EditorFields(editor);
             fields["Display name"].Text = sample.Name;
             fields["Server"].Text = sample.Host;
-            var groupFields = editor.Children.OfType<StackPanel>().Single(p => p.Children.OfType<ComboBox>().Any(c => c.Header?.ToString() == "Group"));
+            var groupFields = EditorColumn(dialog, 1).Children.OfType<StackPanel>().Single(p => p.Children.OfType<ComboBox>().Any(c => c.Header?.ToString() == "Group"));
             var groups = groupFields.Children.OfType<ComboBox>().Single();
-            groups.SelectedIndex = groups.Items.Count - 1;
+            groups.SelectedItem = "Create new group…";
             groupFields.Children.OfType<TextBox>().Single().Text = sample.Group;
             var mode = editor.Children.OfType<ComboBox>().Single();
             mode.SelectedIndex = 1;
             Check(fields["Port"].Text == "22", "SSH default port");
             mode.SelectedIndex = 0;
             Check(fields["Port"].Text == "3389", "RDP default port");
+            var resources = ResourceChoices(dialog);
+            Check(resources.Length == 4 && resources.All(c => c.IsChecked == false), "First RDP profile shares nothing");
+            foreach (var choice in resources) choice.IsChecked = true;
             await Task.Delay(150);
             await Capture("editor", dialog);
+            bool VisibleInEditor(ContentDialog form, CheckBox choice)
+            {
+                var scroll = (ScrollViewer)form.Content;
+                var origin = choice.TransformToVisual(scroll).TransformPoint(new(0, 0));
+                return choice.ActualHeight > 0 && origin.Y >= 0 && origin.Y + choice.ActualHeight <= scroll.ActualHeight + 1 &&
+                    origin.X >= 0 && origin.X + choice.ActualWidth <= scroll.ActualWidth + 1;
+            }
+            Check(resources.All(c => VisibleInEditor(dialog, c)), "Resource choices fit beside a new group without scrolling");
             var button = FindButton(dialog, "Save") ?? throw new InvalidOperationException("No save button.");
             Invoke(button);
             await edit.WaitAsync(TimeSpan.FromSeconds(4));
             Check(Selected?.Host == sample.Host && Selected.Group == sample.Group, "Create a group and save through the server editor");
-            sample = Selected! with { Favorite = true };
+            var last = new RdpResources(true, true, true, true);
+            Check(WorkspacePreferences.Load(preferencesFile).LastResources == last && !preferences.Approved(Selected!),
+                "Saving resources remembers all four choices without authorizing sharing");
+            var editorWindowSize = AppWindow.Size;
+            var scale = Root.XamlRoot.RasterizationScale;
+            AppWindow.Resize(new((int)(760 * scale), (int)(500 * scale)));
+            await Task.Delay(220);
+            var another = Editor(null, false);
+            await Task.Delay(400);
+            var small = currentDialog!;
+            var choices = ResourceChoices(small);
+            await Capture("editor-small", small);
+            Check(choices.All(c => c.IsChecked == true && VisibleInEditor(small, c)),
+                "New RDP profile shows last resources in a minimum-size window");
+            foreach (var choice in choices) choice.IsChecked = false;
+            small.Hide();
+            await another;
+            AppWindow.Resize(editorWindowSize);
+            await Task.Delay(220);
+            var once = Editor(null, true);
+            await Task.Delay(400);
+            Check(ResourceChoices(currentDialog!).All(c => c.IsChecked == true), "Quick connect uses the last saved choices");
+            EditorFields(EditorColumn(currentDialog!, 0))["Server"].Text = "127.0.0.1";
+            ResourceChoices(currentDialog!)[0].IsChecked = false;
+            Invoke(FindButton(currentDialog!, "Connect once")!);
+            for (int i = 0; i < 50 && currentDialog?.Title.ToString() != "Share local resources?"; i++) await Task.Delay(50);
+            Check(currentDialog?.Title.ToString() == "Share local resources?", "Prefilled Quick connect still requires sharing approval");
+            currentDialog!.Hide();
+            await once;
+            Check(WorkspacePreferences.Load(preferencesFile).LastResources == last && preferences.LastResources == last &&
+                sessions.Count == 0, "Cancellation preserves resource choices and opens no session");
+            sample = Selected! with { Favorite = true, Clipboard = false, Drives = false, Printers = false, Microphone = false };
             Save(sample);
+            var existing = Editor(sample, false);
+            await Task.Delay(350);
+            Check(ResourceChoices(currentDialog!).All(c => c.IsChecked == false), "Saved profiles keep their own resources");
+            currentDialog!.Hide();
+            await existing;
+            RememberResources(sample);
             Save(new() { Name = "Build server", Host = "build-02.lab", Protocol = Protocol.SSH, Port = 22, User = "demo", Group = "Studio", Favorite = true });
             Save(new() { Name = "File server", Host = "files.office", Group = "Office" });
             Save(new() { Name = "Staging", Host = "stage-01.lab", Protocol = Protocol.SSH, Port = 22, User = "demo", Group = "Lab" });
@@ -403,7 +464,7 @@ public sealed partial class MainWindow
             }
             var editPassword = Editor(sample, false, true);
             await Task.Delay(450);
-            var editContent = (StackPanel)((StackPanel)((ScrollViewer)currentDialog!.Content).Content).Children[0];
+            var editContent = EditorColumn(currentDialog!, 0);
             editContent.Children.OfType<TextBox>().Single(x => x.Header.ToString() == "Username").Text = "demo";
             var secretField = editContent.Children.OfType<StackPanel>().SelectMany(x => x.Children).OfType<PasswordBox>()
                 .Single(x => x.Header.ToString() == "Password");

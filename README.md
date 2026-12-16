@@ -9,7 +9,7 @@ Windows x64 desktop client built with C# and WinUI 3. Windows supplies the Remot
 - MyRDP checks [GitHub Releases](https://github.com/preseznik/MyRDP/releases) on startup by default. Change this in **Settings** or select **Check for updates** there. Checks use the public GitHub API without account credentials. A private repository or draft-only release has no public update feed.
 - Close your session tabs and select **Download and install**. MyRDP verifies the release signature against a built-in public key, then checks the URL, size, SHA-256 digest and installer version. Windows may ask for confirmation. MyRDP closes when setup starts. Portable users can install this way or extract the newer ZIP separately. Update remote Companions separately from their connection profiles.
 
-For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.12.1` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
+For a first install or an upgrade from 0.11.0, place the download beside `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. From a previously trusted checkout, use PowerShell 7 to run `.\installer\Verify-Release.ps1 -File .\MyRDP-Setup-x64.exe -Version 0.12.2` before opening the installer. You can substitute either ZIP path. Use a copy of the verification key you trust independently of the download.
 - Windows **Installed apps** removes the installed client. Profiles, vault data, pairings and preferences remain under `%LOCALAPPDATA%\MyRDP`.
 
 ## First connection
@@ -47,7 +47,7 @@ Right-click a saved connection and choose **Edit connection**. New tabs use its 
 
 ## Groups
 
-In **Add server** or **Edit connection**, choose a **Group** or select **New group…** and enter its name. Saving the connection creates the group. Select **Ungrouped** to remove a connection from its group. A group appears in the sidebar while it has at least one saved connection.
+In **Add server** or **Edit connection**, choose a **Group** or select **Create new group…** and enter its name. Saving the connection creates the group. Select **Ungrouped** to remove a connection from its group. A group appears in the sidebar while it has at least one saved connection.
 
 ## Reusable credentials
 
@@ -94,7 +94,8 @@ Leave the disconnected RDP tab open. After a server disconnect or network loss, 
 - Right-click a PC in the library tree or connection list for connection, edit, credential, favorite and removal actions. **Active sessions** offers **Show session** and **Disconnect** or **Close tab** for the selected tab, even if several tabs use the same profile.
 - Expand a group on the left to select a PC. Double-click it or press Enter to connect. Drag either divider or focus it and use the arrow keys to resize. Use the chevrons beside **Library** and **Details** to hide or restore a panel. MyRDP remembers panel widths, visibility and collapsed groups.
 - Every 30 seconds MyRDP checks the configured TCP port of each saved direct connection without signing in. Green means connected or reachable. Red means the service could not be reached. A firewall or a stopped service can produce a red dot even when the PC is on. Gray means checking or unknown. MyRDP skips direct checks for RD Gateway destinations.
-- For a saved RDP connection, check **Don’t ask again for this PC** and select **Connect** to remember the listed resources. Changing the destination, account, gateway or resources resets this choice. To restore the prompt manually, choose **Edit connection → Local resources → Ask before sharing again** and save. Quick connect never remembers sharing.
+- **Local resources** shows Clipboard, Local drives, Printers and Microphone beside the RDP connection fields. **Add server** and **Quick connect** start with the choices you last saved for a new RDP profile, changed in an existing one or confirmed in Quick connect. Existing profiles keep their own choices. New installations and imported RDP files start with sharing off.
+- For a saved RDP connection, check **Don’t ask again for this PC** and select **Connect** to remember approval for those resources. Changing the destination, account, gateway or resources resets this choice. To restore the prompt manually, choose **Edit connection → Local resources → Ask before sharing again** and save. Quick connect asks for approval each time you share.
 
 ## Data and trust
 
@@ -281,7 +282,7 @@ $env:PYTHONPATH = "$PWD\artifacts\python"
 python .\tests\loopback.py .\artifacts\verify\local1\MyRDP.exe
 ```
 
-For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.12.1 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.12.1` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
+For a release, use the .NET 10.0.405 SDK with runtime 10.0.16, Inno Setup 6 and the authorized Windows user signing key and run `.\package.ps1 -Label 0.12.2 -Installer` with a fresh label matching both project versions. Supply `-IsccPath` for a nonstandard installation. The setup executable, SHA256SUMS.txt and SHA256SUMS.txt.sig go into `artifacts\release\<label>`. On a test account without a MyRDP installation, `.\tests\Test-Installer.ps1 -Label 0.12.2` verifies installation and removal. Add `-PreviousSetup <path>` to test an upgrade from a trusted previous build. Pass `--installer <path>` to the .NET tests to verify the download and launch handoff against the real installer without starting it.
 
 Use the stable release tag `v<major>.<minor>.<patch>` and keep the asset name `MyRDP-Setup-x64.exe`. The updater uses [GitHub’s latest published stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and the [asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Drafts and prereleases do not trigger updates.
 

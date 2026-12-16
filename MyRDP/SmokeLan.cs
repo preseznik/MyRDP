@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         var adding = Editor(null, false);
         await Task.Delay(350);
         var dialog = currentDialog!;
-        var editor = (StackPanel)((StackPanel)((ScrollViewer)dialog.Content).Content).Children[0];
+        var editor = EditorColumn(dialog, 0);
         editor.Children.OfType<ComboBox>().Single().SelectedIndex = 3;
         editor.Children.OfType<TextBox>().First().Text = "Console workstation";
         StackPanel ConsoleFields() => editor.Children.OfType<StackPanel>().Single(s => s.Children.OfType<ComboBox>().Any(c => c.Header?.ToString() == "Console setup"));
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
         {
             await Task.Delay(350);
             dialog = currentDialog!;
-            editor = (StackPanel)((StackPanel)((ScrollViewer)dialog.Content).Content).Children[0];
+            editor = EditorColumn(dialog, 0);
             console = ConsoleFields();
             var method = console.Children.OfType<ComboBox>().Single();
             if (update)
@@ -189,7 +189,7 @@ public sealed partial class MainWindow
         await Task.Delay(350);
         var dialog = currentDialog!;
         var scroll = (ScrollViewer)dialog.Content;
-        var editor = (StackPanel)((StackPanel)scroll.Content).Children[0];
+        var editor = EditorColumn(dialog, 1);
         var section = editor.Children.OfType<Expander>()
             .Single(e => e.Header.ToString() == "Display and LAN defaults");
         section.IsExpanded = true;

@@ -549,6 +549,7 @@ try
     var sample = new Server { Host = "test.invalid", Name = "Example", User = "demo", Group = "Office" };
     var prefFile = Path.Combine(temp, "workspace.json");
     var prefs = WorkspacePreferences.Load(prefFile);
+    Check(prefs.LastResources.NewServer().Sharing == "None", "First RDP profile has no resource defaults");
     Check(prefs.Appearance == new Appearance() && !prefs.ToolbarCollapsed, "Default to Windows appearance");
     prefs.Appearance = new("bad", "#12oops", true, 5);
     prefs.Save(prefFile);
@@ -556,6 +557,7 @@ try
     prefs.Appearance = new("Light", "#AD84EE", true, -1);
     prefs.ToolbarCollapsed = true;
     var shared = sample with { Clipboard = true };
+    prefs.LastResources = new(true, false, true, true);
     var gaming = new ConnectionDefaults(Display: DesktopMode.Fixed1080, Sound: true, Gamepad: true).Select(StreamPreset.Gaming);
     Check(gaming is { Hardware: true, Fast: true, Sound: true, Gamepad: true } &&
         gaming.Select(StreamPreset.Balanced) is { Hardware: true, Fast: false, Gamepad: true } &&
@@ -564,6 +566,10 @@ try
     prefs.Remember(sample, gaming);
     prefs.Save(prefFile);
     prefs = WorkspacePreferences.Load(prefFile);
+    var fresh = prefs.LastResources.NewServer();
+    Check(fresh.Clipboard && !fresh.Drives && fresh.Printers && fresh.Microphone && fresh.User == "" &&
+        fresh.Host == "" && fresh.Id != prefs.LastResources.NewServer().Id && !prefs.Approved(fresh),
+        "Last RDP choices survive restart without reusing a target, account or approval");
     Check(prefs.For(sample with { Name = "Renamed" }) == gaming &&
         prefs.For(sample with { Host = "changed.invalid" }) == new ConnectionDefaults() &&
         prefs.For(sample with { User = "other" }) == new ConnectionDefaults() &&
@@ -597,6 +603,7 @@ try
     prefs.LibraryHidden = prefs.DetailsHidden = true;
     Check(prefs.Fit(1200) == (WorkspacePreferences.Rail, WorkspacePreferences.Rail), "Collapse panels independently of stored widths");
     File.WriteAllText(prefFile, "{");
+    Check(WorkspacePreferences.Load(prefFile).LastResources == default, "Damaged settings clear resource defaults");
     Check(!WorkspacePreferences.Load(prefFile).Approved(shared), "Damaged settings require confirmation");
     using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
     {

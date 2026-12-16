@@ -35,6 +35,12 @@ internal sealed record ConnectionDefaults(DesktopMode Display = DesktopMode.Resi
     };
 }
 
+// Only prefill the editor. Sharing approval remains scoped to a saved connection.
+internal readonly record struct RdpResources(bool Clipboard, bool Drives, bool Printers, bool Microphone)
+{
+    public Server NewServer() => new() { Clipboard = Clipboard, Drives = Drives, Printers = Printers, Microphone = Microphone };
+}
+
 internal sealed class WorkspacePreferences
 {
     public Dictionary<string, ConnectionDefaults> Connections { get; init; } = [];
@@ -60,6 +66,7 @@ internal sealed class WorkspacePreferences
     public bool LibraryHidden { get; set; }
     public bool DetailsHidden { get; set; }
     public HashSet<string> ClosedGroups { get; init; } = [];
+    public RdpResources LastResources { get; set; }
     public Dictionary<Guid,string> ApprovedShares { get; init; } = [];
     public string? StartupProfile { get; set; }
 

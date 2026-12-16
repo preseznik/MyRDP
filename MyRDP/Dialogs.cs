@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     private ContentDialog? currentDialog;
     private bool dialogOpen => currentDialog != null;
     private async Task<ContentDialogResult> Ask(string title, object content, string primary, string secondary = "", string cancel = "Cancel",
-        Func<string?>? validate = null, ContentDialogButton? defaultButton = null)
+        Func<string?>? validate = null, ContentDialogButton? defaultButton = null, bool wide = false)
     {
         if (dialogOpen) return ContentDialogResult.None;
         ActiveSession?.Surface?.Show(false);
@@ -24,6 +24,7 @@ public sealed partial class MainWindow
                 MaxHeight = Math.Max(140, Root.ActualHeight - 230) }, PrimaryButtonText = primary, SecondaryButtonText = secondary,
                 CloseButtonText = cancel, DefaultButton = defaultButton ?? (primary.Length != 0 ? ContentDialogButton.Primary :
                     cancel.Length != 0 ? ContentDialogButton.Close : ContentDialogButton.None) };
+            if (wide) dialog.Resources["ContentDialogMaxWidth"] = 840d;
             dialog.PrimaryButtonClick += (_, e) =>
             {
                 if (validate?.Invoke() is string error)
@@ -107,13 +108,17 @@ public sealed partial class MainWindow
     private async Task Editor(Server? original, bool quick, bool savingPassword = false, bool consoleOnly = false,
         VaultChoice? selectedCredential = null)
     {
-        var source = original ?? new Server();
+        var source = original ?? preferences.LastResources.NewServer();
         var name = new TextBox { Header = "Display name", Text = source.Name, PlaceholderText = "Defaults to address", Visibility = VisibilityFor(!quick) };
         var protocol = new ComboBox { Header = "Protocol", ItemsSource = quick ? new[] { "RDP", "SSH", "VNC" } :
             new[] { "RDP", "SSH", "VNC", "Console only" }, SelectedIndex = source.Protocol == Protocol.ConsoleOnly ? 3 : (int)source.Protocol,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         var host = new TextBox { Header = "Server", PlaceholderText = "server.example.com or [IPv6]:port", Text = source.Host };
         var port = new TextBox { Header = "Port", Text = source.Port.ToString() };
+        var addressFields = new Grid { ColumnSpacing = 12, Children = { host, port } };
+        addressFields.ColumnDefinitions.Add(new());
+        addressFields.ColumnDefinitions.Add(new() { Width = new GridLength(84) });
+        Grid.SetColumn(port, 1);
         var user = new TextBox { Header = "Username", Text = source.User };
         var windowsPrompt = new CheckBox { Content = "Always prompt in Windows", IsChecked = source.PromptInWindows };
         var promptHint = Label("For PCs that reject saved credentials. Enter the password in Windows Security each time. This skips the vault and turns off startup sign-in.", 13);
@@ -153,13 +158,14 @@ public sealed partial class MainWindow
         }
         remember.Click += (_, _) => ShowPassword();
         SetChoice(selectedCredential);
+        const string createGroup = "Create new group…";
         var groups = library.Servers.Select(s => s.Group).Append(source.Group).Where(g => g.Length != 0)
             .Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
         var group = new ComboBox { Header = "Group", HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = new[] { "Ungrouped" }.Concat(groups).Append("New group…").ToArray(),
-            SelectedIndex = Array.IndexOf(groups, source.Group) + 1 };
+            ItemsSource = new[] { "Ungrouped", createGroup }.Concat(groups).ToArray(),
+            SelectedIndex = source.Group.Length == 0 ? 0 : Array.IndexOf(groups, source.Group) + 2 };
         var newGroup = new TextBox { Header = "New group name", Visibility = Visibility.Collapsed };
-        bool CreatingGroup() => group.SelectedIndex == groups.Length + 1;
+        bool CreatingGroup() => group.SelectedIndex == 1;
         group.SelectionChanged += (_, _) =>
         {
             newGroup.Visibility = VisibilityFor(CreatingGroup());
@@ -172,11 +178,18 @@ public sealed partial class MainWindow
         var printers = new CheckBox { Content = "Printers", IsChecked = source.Printers };
         var microphone = new CheckBox { Content = "Microphone", IsChecked = source.Microphone };
         var askAgain = new CheckBox { Content = "Ask before sharing again", Visibility = VisibilityFor(preferences.Approved(source)) };
-        var rdp = new StackPanel { Spacing = 8, Children = { gateway, new Expander {
-            Header = "Local resources",
-            HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = source.Sharing != "None",
-            Content = new StackPanel { Children = { clipboard, drives, printers, microphone, askAgain } }
-        } } };
+        var resources = new Grid { ColumnSpacing = 8, Children = { clipboard, drives, printers, microphone } };
+        resources.ColumnDefinitions.Add(new());
+        resources.ColumnDefinitions.Add(new());
+        resources.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        resources.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        Grid.SetColumn(drives, 1);
+        Grid.SetRow(printers, 1);
+        Grid.SetRow(microphone, 1);
+        Grid.SetColumn(microphone, 1);
+        var resourceTitle = Label("Local resources");
+        resourceTitle.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var rdp = new StackPanel { Spacing = 6, Children = { resourceTitle, resources, askAgain, gateway } };
         var defaults = preferences.For(source);
         var display = new ComboBox { Header = "RDP display", ItemsSource = DisplayChoices,
             SelectedIndex = (int)defaults.Display, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -225,9 +238,14 @@ public sealed partial class MainWindow
             SelectedIndex = (defaults.TerminalSize - 12) / 3, Visibility = VisibilityFor(!quick) };
         var ssh = new StackPanel { Spacing = 5, Children = { key, browse, font } };
         var view = new CheckBox { Content = "View only in TigerVNC", IsChecked = source.ViewOnly };
-        var panel = new StackPanel { Spacing = 8, Children = { name, protocol, host, port, user, windowsPrompt, promptHint, signIn, console, groupFields, rdp, defaultsPanel, ssh, view } };
+        var account = new StackPanel { Spacing = 8, Children = { name, protocol, addressFields, user, windowsPrompt, promptHint, signIn, console } };
+        var options = new StackPanel { Spacing = 14, Children = { groupFields, rdp, defaultsPanel, ssh, view } };
+        var panel = new Grid { ColumnSpacing = 28, Children = { account, options } };
+        panel.ColumnDefinitions.Add(new());
+        panel.ColumnDefinitions.Add(new());
+        Grid.SetColumn(options, 1);
         if (!quick && defaults != new ConnectionDefaults())
-            panel.Children.Add(Label("Changing the connection address, account or sign-in method resets its display and terminal preferences.", 13));
+            options.Children.Add(Label("Changing the connection address, account or sign-in method resets its display and terminal preferences.", 13));
         Protocol Mode() => protocol.SelectedIndex == 3 ? Protocol.ConsoleOnly : (Protocol)protocol.SelectedIndex;
         bool Prompt() => !quick && Mode() == Protocol.RDP && windowsPrompt.IsChecked == true;
         ConsolePairing? code = null;
@@ -236,7 +254,7 @@ public sealed partial class MainWindow
         {
             bool direct = Mode() == Protocol.ConsoleOnly;
             console.Visibility = VisibilityFor(direct);
-            host.Visibility = port.Visibility = VisibilityFor(!direct);
+            addressFields.Visibility = VisibilityFor(!direct);
             defaultsPanel.Visibility = VisibilityFor(!quick && (direct || Mode() == Protocol.RDP));
             defaultsPanel.Header = direct ? "Stream defaults" : "Display and LAN defaults";
             display.Visibility = VisibilityFor(!direct);
@@ -285,10 +303,10 @@ public sealed partial class MainWindow
             {
                 code = null;
                 setup = null;
-                string groupName = group.SelectedIndex <= 0 ? "" : CreatingGroup() ? newGroup.Text.Trim() : groups[group.SelectedIndex - 1];
+                string groupName = group.SelectedIndex <= 0 ? "" : CreatingGroup() ? newGroup.Text.Trim() : (string)group.SelectedItem;
                 if (CreatingGroup())
                 {
-                    if (groupName.Length == 0 || groupName.Equals("Ungrouped", StringComparison.OrdinalIgnoreCase) || groupName == "New group…")
+                    if (groupName.Length == 0 || groupName.Equals("Ungrouped", StringComparison.OrdinalIgnoreCase) || groupName == createGroup)
                         return "Enter a new group name or choose Ungrouped.";
                     groupName = groups.FirstOrDefault(g => g.Equals(groupName, StringComparison.OrdinalIgnoreCase)) ?? groupName;
                 }
@@ -323,7 +341,7 @@ public sealed partial class MainWindow
             {
                 browsing = false;
                 var result = await Ask(quick ? "Quick connect" : library.Servers.Contains(source) ? "Edit connection" : "Add server",
-                    panel, quick ? "Connect once" : "Save", validate: Check);
+                    panel, quick ? "Connect once" : "Save", validate: Check, wide: true);
                 if (generation != lockGeneration) return;
                 if (!browsing)
                 {
@@ -336,7 +354,7 @@ public sealed partial class MainWindow
                 });
                 if (generation != lockGeneration) return;
             }
-            if (quick) { await Connect(edited!, false); return; }
+            if (quick) { await Connect(edited!, false, quickConnect: true); return; }
             if (setup != null)
             {
                 if (generation != lockGeneration) return;
@@ -389,6 +407,8 @@ public sealed partial class MainWindow
                     original != null && !library.Servers.Contains(source))) return;
             }
             if (!converting) Save(edited, forgetSharing: askAgain.IsChecked == true);
+            if (edited.Protocol == Protocol.RDP && original?.Sharing != edited.Sharing)
+                RememberResources(edited);
             if (edited.Protocol == Protocol.ConsoleOnly)
             {
                 SaveDefaults(edited, stream.Read(new()));
@@ -406,6 +426,14 @@ public sealed partial class MainWindow
             }
         }
         finally { password.Clear(); pairCode.Password = ""; winRm.Clear(); }
+    }
+
+    private void RememberResources(Server server)
+    {
+        var resources = new RdpResources(server.Clipboard, server.Drives, server.Printers, server.Microphone);
+        if (preferences.LastResources == resources) return;
+        preferences.LastResources = resources;
+        SavePreferences();
     }
 
     private async Task<bool> ConfirmSharing(Server server, bool setupTools = false)
