@@ -394,9 +394,28 @@ public sealed partial class MainWindow
                 ShareMessage[] tabs = [
                     new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
                     new(ShareEvent.KeyDown, 0x2a), new(ShareEvent.KeyDown, 15),
-                    new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, 0x2a)
+                    new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, 0x2a),
+                    new(ShareEvent.KeyDown, 0x1d), new(ShareEvent.KeyDown, 15),
+                    new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, 0x1d)
                 ];
                 await Expect(tabs);
+                foreach (var op in new[] { TransferOp.Copy, TransferOp.Paste })
+                {
+                    if (op == TransferOp.Paste)
+                        await Expect(new(ShareEvent.KeyDown, 0x1d), new(ShareEvent.KeyDown, 0x2f),
+                            new(ShareEvent.KeyUp, 0x2f), new(ShareEvent.KeyUp, 0x1d));
+                    var payload = op == TransferOp.Copy ? Array.Empty<byte>() : ConsoleTransfer.EncodeText("Paste fixture");
+                    await Expect(new(ShareEvent.KeyDown, 0x1d), new(ShareEvent.Transfer, (int)op, payload.Length));
+                    var actual = new byte[payload.Length];
+                    await ssl.ReadExactlyAsync(actual, limit.Token);
+                    if (!actual.SequenceEqual(payload)) throw new InvalidDataException("Incorrect paste payload");
+                    await Expect(new ShareMessage(ShareEvent.KeyUp, 0x1d));
+                    await ssl.WriteAsync(BitConverter.GetBytes(ShareMessage.TransferReply), limit.Token);
+                    await ssl.WriteAsync(BitConverter.GetBytes(1), limit.Token);
+                    await ssl.WriteAsync(new byte[] { op == TransferOp.Copy ? ConsoleTransfer.Unchanged : ConsoleTransfer.Done }, limit.Token);
+                    await ssl.WriteAsync(default(StreamHeader).Encode(0, CaptureSource.DXGI, restored), limit.Token);
+                    hardware = await ReadCredit();
+                }
                 await Expect(new ShareMessage(ShareEvent.Release));
                 windowKeys.SetResult();
                 await Expect(tabs);
@@ -563,8 +582,45 @@ public sealed partial class MainWindow
             else preset.SelectedIndex = (int)StreamPreset.Desktop;
             Invoke(FindButton(currentDialog!, "Apply")!);
             await Task.Delay(350);
-            check(desktop.FocusForControl(), "Windowed console accepts keyboard focus");
+            var other = new Live(saved, true);
+            sessions.Add(other.Tab, other);
+            Tabs.TabItems.Add(other.Tab);
+            Invoke(FindButton(panel, "Clipboard & files")!);
+            await Task.Delay(350);
+            check(currentDialog?.Title.ToString() == "Clipboard & files" && !desktop.ClipboardEnabled &&
+                FindButton(currentDialog!, "Receive copied files") != null && FindButton(currentDialog!, "Send files…") != null,
+                "Console offers manual transfers with clipboard shortcuts off by default");
+            var transferPanel = (Microsoft.UI.Xaml.Controls.StackPanel)((Microsoft.UI.Xaml.Controls.ScrollViewer)currentDialog!.Content).Content;
+            var optionsPanel = (Microsoft.UI.Xaml.Controls.StackPanel)transferPanel.Children[0];
+            ((Microsoft.UI.Xaml.Controls.CheckBox)optionsPanel.Children[0]).IsChecked = true;
+            uint clipboardSequence = 1;
+            desktop.ClipboardSequence = () => clipboardSequence;
+            desktop.ReadClipboard = _ => ConsoleTransfer.EncodeText("Paste fixture");
+            await Capture("lan-transfers", currentDialog);
+            Invoke(FindButton(currentDialog!, "Close")!);
+            await Task.Delay(350);
+            check(desktop.ClipboardEnabled && desktop.FocusForControl(), "Windowed console accepts keyboard focus");
             await CheckTab();
+            foreach (var (vk, scan, outcome) in new[] { (67, 0x2e, "No new copy"), (86, 0x2f, "Paste sent") })
+            {
+                if (vk == 86)
+                {
+                    // No new local data. Paste remotely without sharing the old local clipboard.
+                    PostConsoleKey(17, 0x1d, false);
+                    PostConsoleKey(vk, scan, false);
+                    PostConsoleKey(vk, scan, true);
+                    PostConsoleKey(17, 0x1d, true);
+                    await Task.Delay(150);
+                    clipboardSequence++;
+                }
+                PostConsoleKey(17, 0x1d, false);
+                PostConsoleKey(vk, scan, false);
+                PostConsoleKey(vk, scan, true);
+                PostConsoleKey(17, 0x1d, true);
+                for (int i = 0; i < 50 && !live.Indicator.Text.Contains(outcome) && !fixture.IsFaulted; i++) await Task.Delay(50);
+                if (fixture.IsFaulted) await fixture;
+                check(live.Indicator.Text.Contains(outcome), $"Console Ctrl+{(char)vk} reaches the paired peer before Ctrl release");
+            }
             desktop.Release();
             await Task.WhenAny(fixture, windowKeys.Task).WaitAsync(limit.Token);
             if (fixture.IsFaulted) await fixture;
@@ -595,9 +651,14 @@ public sealed partial class MainWindow
                 PostConsoleKey(9, 15, false);
                 PostConsoleKey(9, 15, true);
                 PostConsoleKey(16, 0x2a, true);
+                PostConsoleKey(17, 0x1d, false);
+                PostConsoleKey(9, 15, false);
+                PostConsoleKey(9, 15, true);
+                PostConsoleKey(17, 0x1d, true);
                 await Task.Delay(250);
                 if (fixture.IsFaulted) await fixture;
-                check(live.Indicator.Text.Contains("Remote input"), "Console retains focus after Tab and Shift+Tab");
+                check(live.Indicator.Text.Contains("Remote input") && ActiveSession == live && ReferenceEquals(Tabs.SelectedItem, live.Tab) &&
+                    sessions.ContainsKey(other.Tab), "Tab, Shift+Tab and Ctrl+Tab keep the current MyRDP tab selected");
             }
             await CheckTab();
             void Switch(int modifier)
@@ -625,6 +686,7 @@ public sealed partial class MainWindow
             Invoke(FindButton(live.Cell, "Exit full screen")!);
             await Task.Delay(150);
             check(live.Cell.Parent == panel && live.State.Phase == Phase.Connected, "Release restores the LAN tab without reconnecting");
+            CloseSession(other.Tab);
             desktop.WindowActive(false);
             desktop.WindowActive(true);
             check(live.Cell.Parent == panel && !live.Indicator.Text.Contains("Remote input"),

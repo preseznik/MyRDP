@@ -270,7 +270,8 @@ internal static class ShareTests
                     _ => Interlocked.Increment(ref opens) switch {
                         1 => ShareAccess.View, 2 => ShareAccess.Control, 3 => ShareAccess.RdpView, 4 => ShareAccess.RdpControl,
                         5 => ShareAccess.Switching, 6 => ShareAccess.Inactive, 7 => ShareAccess.Locked,
-                        8 => ShareAccess.VirtualUnavailable, 13 => ShareAccess.RdpView, 14 => ShareAccess.RdpControl, _ => ShareAccess.Control
+                        8 => ShareAccess.VirtualUnavailable, 13 => ShareAccess.RdpView, 14 => ShareAccess.RdpControl,
+                        15 => ShareAccess.View, _ => ShareAccess.Control
                     },
                     () => {
                         if (Interlocked.Increment(ref delivered) == 15)
@@ -400,6 +401,7 @@ internal static class ShareTests
                         "Console only rejects " + access + " before asking for frames");
                 }
             }
+            await TransferTests.Run(temp, server, endpoint, viewer, pin, received, check, stop.Token);
         }
         finally
         {

@@ -24,6 +24,9 @@ internal sealed class LanGamepad(Action<ShareMessage> send)
     private uint? connected;
     private long nextScan;
 
+    internal bool CtrlOnly => (keyboard.Contains(0x1d) || keyboard.Contains(0x11d)) &&
+        !keyboard.Overlaps([0x2a, 0x36, 0x38, 0x138, 0x15b, 0x15c]);
+
     private void Change(int key, bool pressed) =>
         send(new(pressed ? ShareEvent.KeyDown : ShareEvent.KeyUp, key & 127, key >> 8));
 

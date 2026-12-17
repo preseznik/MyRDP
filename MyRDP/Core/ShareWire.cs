@@ -81,7 +81,7 @@ internal static class ShareTrust
 }
 
 internal enum ShareAccess : byte { Decline, View, Control, RdpView, RdpControl, Switching, Locked, Inactive, PreparingDisplay, Unverified, VirtualUnavailable }
-internal enum ShareEvent : byte { Frame, Release, Move, Down, Up, Wheel, KeyDown, KeyUp, WakeDisplay, RequestConsole }
+internal enum ShareEvent : byte { Frame, Release, Move, Down, Up, Wheel, KeyDown, KeyUp, WakeDisplay, RequestConsole, Transfer }
 
 [Flags]
 internal enum StreamOptions { None = 0, Hardware = 1, Sound = 2, Fast = 4 }
@@ -129,7 +129,8 @@ internal readonly struct StreamHeader
 }
 
 // The viewer grants at most one frame ahead of display. Input and credit use the
-// same ordered writer. No file transfer, commands or clipboard channel.
+// same ordered writer. Only a paired physical console controller can request
+// a transfer. Its reply precedes the next picture on the same connection.
 internal readonly struct ShareMessage
 {
     public const int Version = 0x3144524D;
@@ -144,6 +145,7 @@ internal readonly struct ShareMessage
     // opens the same host confirmation as the sharing bar's Move button.
     public const int MovingToConsole = -1;
     public const int CaptureUnavailable = -2;
+    public const int TransferReply = -3;
     public const int MaxFrame = 4 * 1024 * 1024;
     public readonly ShareEvent Kind;
     public readonly int A, B;
@@ -156,6 +158,7 @@ internal readonly struct ShareMessage
     }
 
     public bool Valid => Kind switch {
+        ShareEvent.Transfer => ConsoleTransfer.ValidRequest((TransferOp)A, B),
         ShareEvent.Frame => ((StreamOptions)A & ~(StreamOptions.Hardware | StreamOptions.Sound | StreamOptions.Fast)) == 0 && B == 0,
         ShareEvent.Release or ShareEvent.WakeDisplay or ShareEvent.RequestConsole => A == 0 && B == 0,
         ShareEvent.Move => A >= 0 && A <= 65535 && B >= 0 && B <= 65535,

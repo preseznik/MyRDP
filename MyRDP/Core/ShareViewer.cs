@@ -26,7 +26,12 @@ internal sealed class DesktopNotReady(ShareAccess state) : IOException(state swi
 internal sealed class ShareViewer : IDisposable
 {
     private readonly TcpClient socket = new() { NoDelay = true };
-    private readonly Channel<ShareMessage> events = Channel.CreateBounded<ShareMessage>(128);
+    private readonly Channel<(ShareMessage Packet, Task<byte[]>? Data)> events =
+        Channel.CreateBounded<(ShareMessage, Task<byte[]>?)>(128);
+    private TaskCompletionSource<byte[]>? pending;
+    private bool physicalControl;
+    internal bool CanTransfer => physicalControl && CanControl && ProtocolVersion == ShareMessage.TraceVersion &&
+        HostVersion >= new Version(0, 13, 0);
     private readonly CancellationTokenSource closed = new();
     public bool CanControl { get; private set; }
     public bool ConsoleOnly { get; init; }
@@ -41,18 +46,48 @@ internal sealed class ShareViewer : IDisposable
 
     public void Input(ShareMessage packet)
     {
-        if (!CanControl || !packet.Valid || packet.Kind == ShareEvent.Frame) return;
+        if (!CanControl || !packet.Valid || packet.Kind is ShareEvent.Frame or ShareEvent.Transfer) return;
         // Never silently lose a button-up or a release. Drop the connection if
         // the network cannot keep up. Companion releases held input on exit.
-        if (!events.Writer.TryWrite(packet)) Dispose();
+        if (!events.Writer.TryWrite((packet, null))) Dispose();
+    }
+
+    // Reserve the position of Ctrl+V before reading a file. The Ctrl release
+    // must not overtake the paste. Only one solicited reply is accepted.
+    internal Task<byte[]> Transfer(TransferOp op, Func<byte[]>? prepare = null)
+    {
+        var completion = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!CanTransfer || Interlocked.CompareExchange(ref pending, completion, null) != null)
+            throw new InvalidOperationException("Console transfer unavailable or busy.");
+        var data = prepare == null ? Task.FromResult(Array.Empty<byte>()) : Task.Run(prepare);
+        if (!events.Writer.TryWrite((new(ShareEvent.Transfer, (int)op), data)))
+        {
+            Interlocked.Exchange(ref pending, null);
+            throw new IOException("Console input queue full.");
+        }
+        return completion.Task;
     }
 
     private async Task Write(SslStream tls, CancellationToken token)
     {
         try
         {
-            await foreach (var packet in events.Reader.ReadAllAsync(token).ConfigureAwait(false))
-                await tls.WriteAsync(packet.Encode(), token).ConfigureAwait(false);
+            await foreach (var (packet, data) in events.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            {
+                if (data == null) await tls.WriteAsync(packet.Encode(), token).ConfigureAwait(false);
+                else
+                {
+                    byte[] payload;
+                    try { payload = await data.WaitAsync(token).ConfigureAwait(false); }
+                    catch (Exception ex) when (!token.IsCancellationRequested)
+                    {
+                        Interlocked.Exchange(ref pending, null)?.TrySetException(ex);
+                        continue;
+                    }
+                    await tls.WriteAsync(new ShareMessage(packet.Kind, packet.A, payload.Length).Encode(), token).ConfigureAwait(false);
+                    if (payload.Length != 0) await tls.WriteAsync(payload, token).ConfigureAwait(false);
+                }
+            }
         }
         finally { socket.Close(); }
     }
@@ -127,6 +162,7 @@ internal sealed class ShareViewer : IDisposable
             if (access is not (ShareAccess.View or ShareAccess.Control or ShareAccess.RdpView or ShareAccess.RdpControl))
                 throw new UnauthorizedAccessException("Desktop unavailable.");
             CanControl = access is ShareAccess.Control or ShareAccess.RdpControl;
+            physicalControl = access == ShareAccess.Control;
             connected(access);
             Task sender = Write(tls, token);
             try
@@ -137,7 +173,7 @@ internal sealed class ShareViewer : IDisposable
                 async ValueTask Request()
                 {
                     requested = streaming ? Options : StreamOptions.None;
-                    await events.Writer.WriteAsync(new(ShareEvent.Frame, (int)requested), token);
+                    await events.Writer.WriteAsync((new(ShareEvent.Frame, (int)requested), null), token);
                 }
                 while (true)
                 {
@@ -146,6 +182,18 @@ internal sealed class ShareViewer : IDisposable
                     ahead = false;
                     await tls.ReadExactlyAsync(header.AsMemory(0, 4), token);
                     int length = BitConverter.ToInt32(header);
+                    if (length == ShareMessage.TransferReply)
+                    {
+                        if (!CanTransfer || pending == null) throw new InvalidDataException();
+                        await tls.ReadExactlyAsync(header.AsMemory(0, 4), token);
+                        int size = BitConverter.ToInt32(header);
+                        if (size is < 1 or > ConsoleTransfer.MaxPacket) throw new InvalidDataException();
+                        var result = new byte[size];
+                        await tls.ReadExactlyAsync(result, token);
+                        Interlocked.Exchange(ref pending, null)?.TrySetResult(result);
+                        await tls.ReadExactlyAsync(header.AsMemory(0, 4), token);
+                        length = BitConverter.ToInt32(header);
+                    }
                     // This is the only graceful end of Watch. A dropped socket,
                     // ordinary disconnect, or malformed frame must not arm a retry.
                     if (length == ShareMessage.MovingToConsole && !first && access == ShareAccess.RdpControl) return;
@@ -194,6 +242,7 @@ internal sealed class ShareViewer : IDisposable
             finally
             {
                 CanControl = false;
+                Interlocked.Exchange(ref pending, null)?.TrySetCanceled();
                 lifetime.Cancel();
                 try { await sender; } catch (Exception) when (token.IsCancellationRequested) { }
             }

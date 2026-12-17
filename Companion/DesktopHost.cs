@@ -20,6 +20,7 @@ internal sealed class DesktopHost
     private volatile TcpClient? current;
     internal void Interrupt() => current?.Close();
     internal Func<CancellationToken, ShareAccess>? PrepareRdp { get; set; }
+    internal Func<TransferOp, byte[], byte[]>? Transfer { get; set; }
     internal StreamOptions Requested { get; private set; }
     internal StreamHeader Media { get; set; }
     internal CaptureSource Source { get; set; }
@@ -85,11 +86,22 @@ internal sealed class DesktopHost
                     if (access is not (ShareAccess.Control or ShareAccess.View or ShareAccess.RdpView or ShareAccess.RdpControl)) continue;
                     stream.ReadTimeout = 15000;
                     bool sentPicture = false;
+                    byte[]? reply = null;
                     void Receive(ShareMessage packet)
                     {
                         stop.ThrowIfCancellationRequested();
                         if (access is not (ShareAccess.Control or ShareAccess.RdpControl))
                             throw new InvalidDataException("This session is view-only.");
+                        if (packet.Kind == ShareEvent.Transfer)
+                        {
+                            if (!trace || access != ShareAccess.Control || !sentPicture || Transfer == null ||
+                                Volatile.Read(ref reply) != null) throw new InvalidDataException();
+                            var payload = reader.ReadBytes(packet.B);
+                            if (payload.Length != packet.B) throw new EndOfStreamException();
+                            stop.ThrowIfCancellationRequested();
+                            Volatile.Write(ref reply, Transfer((TransferOp)packet.A, payload));
+                            return;
+                        }
                         if (packet.Kind == ShareEvent.WakeDisplay && (!diagnostics || access != ShareAccess.Control))
                             throw new InvalidDataException("Display wake requires physical console control.");
                         if (packet.Kind == ShareEvent.RequestConsole && (access != ShareAccess.RdpControl || !trace || !sentPicture))
@@ -158,6 +170,13 @@ internal sealed class DesktopHost
                             }
                             if (image.Length > ShareMessage.MaxFrame) throw new InvalidDataException();
                             stop.ThrowIfCancellationRequested();
+                            // Only the frame loop writes TLS. A transfer never consumes a frame credit.
+                            if (Interlocked.Exchange(ref reply, null) is byte[] result)
+                            {
+                                stream.Write(BitConverter.GetBytes(ShareMessage.TransferReply), 0, 4);
+                                stream.Write(BitConverter.GetBytes(result.Length), 0, 4);
+                                stream.Write(result, 0, result.Length);
+                            }
                             byte[] header = modern ? Media.Encode(image.Length, diagnostics ? Source : null, trace ? Sample : null)
                                 : BitConverter.GetBytes(image.Length);
                             stream.Write(header, 0, header.Length);

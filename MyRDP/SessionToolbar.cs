@@ -65,6 +65,7 @@ public sealed partial class MainWindow
                     "Full screen" => ("\uE740", "Full screen · Ctrl+Alt to return"),
                     "Tools" => ("\uE90F", "Session tools and console"),
                     "Stream" => ("\uE713", "LAN stream settings"),
+                    "Clipboard & files" => ("\uE77F", "Console clipboard and file transfers"),
                     "Sound" => lan?.Sound == true ? ("\uE767", "Mute LAN audio") : ("\uE74F", "Play LAN audio"),
                     "Gamepad" => ("\uE7FC", lan?.Gamepad == true ? "Turn off gamepad mapping" : "Map gamepad to keyboard"),
                     "Return to RDP" => ("\uE72B", "Return to RDP"),
@@ -75,11 +76,13 @@ public sealed partial class MainWindow
                 if (name == "Sound") b.Visibility = VisibilityFor(lan is { AtConsole: true, Legacy: false });
                 if (name == "Paste") b.IsEnabled = live.State.Phase == Phase.Connected;
                 if (name == "Gamepad") b.Visibility = VisibilityFor(lan is { CanControl: true });
-                if (name == "Gamepad" && lan?.Gamepad == true || name == "Sound" && lan?.Sound == true)
+                if (name == "Clipboard & files") b.Visibility = VisibilityFor(lan is { AtConsole: true, CanControl: true });
+                if (name == "Gamepad" && lan?.Gamepad == true || name == "Sound" && lan?.Sound == true ||
+                    name == "Clipboard & files" && lan?.ClipboardEnabled == true)
                     b.Foreground = AccentInk;
                 else b.ClearValue(Control.ForegroundProperty);
                 b.Padding = new Thickness(compact ? 6 : 8, 4, compact ? 6 : 8, 4);
-                IconAction(b, name, glyph, description, wide && !compact && name is "Tools" or "Stream" or "Return to RDP" or "Paste" or "SFTP");
+                IconAction(b, name, glyph, description, wide && !compact && name is "Tools" or "Stream" or "Return to RDP" or "Paste" or "SFTP" or "Clipboard & files");
             }
         }
         live.RefreshToolbar = Refresh;

@@ -31,7 +31,7 @@ internal sealed class ConsolePairDialog : Form
         info.Text =
             "Choose a private LAN address. The first viewer to use your code can reconnect while this desktop is unlocked." +
             (paired ? " This replaces your current viewer." : "") +
-            "\n\nControl allows typing and running apps as you." +
+            "\n\nControl allows typing, running apps, and clipboard and file transfers." +
             (administrator ? " Administrator privileges are active." : "");
         create.Enabled = addresses.Items.Count > 0;
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };

@@ -59,7 +59,7 @@ internal static class LanPairing
         dialog.Controls.Add(addresses);
         dialog.Controls.Add(new Label { Dock = DockStyle.Top, Height = 228, UseMnemonic = false,
             Text = "Viewer fingerprint   " + pin.Substring(0, 16) +
-                "\n\nThis viewer can reconnect without a prompt while Companion is running and your desktop is unlocked. Control allows typing, clicking and running apps as you." +
+                "\n\nThis viewer can reconnect without a prompt while Companion is running and your desktop is unlocked. Control allows typing, running apps, and clipboard and file transfers." +
                 (administrator ? " Administrator privileges are active." : "") +
                 (Paired ? "\nThis replaces the previously paired viewer." : "") +
                 "\n\nChoose this server’s private LAN address. Use Forget viewer in Companion to revoke access." });

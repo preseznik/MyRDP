@@ -12,7 +12,7 @@
     <ApplicationIcon>MyRDP.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.12.3</Version>
+    <Version>0.13.0</Version>
     <DefineConstants Condition="'$(SmokeTests)' == 'true'">$(DefineConstants);SMOKE_TESTS</DefineConstants>
     <AxImp>$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\AxImp.exe</AxImp>
     <AxImp Condition="!Exists('$(AxImp)')">$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\AxImp.exe</AxImp>

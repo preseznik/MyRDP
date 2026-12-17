@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.12.3</Version>
+    <Version>0.13.0</Version>
     <DebugType>None</DebugType>
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
     <ProbeDir>$(MSBuildProjectDirectory)\obj\graphics</ProbeDir>
@@ -20,6 +20,8 @@
     <EmbeddedResource Include="Drivers/LICENSE.txt" LogicalName="VirtualDisplay.License" />
     <Compile Include="../MyRDP/Core/ToolWire.cs" Link="ToolWire.cs" />
     <Compile Include="../MyRDP/Core/ShareWire.cs" Link="ShareWire.cs" />
+    <Compile Include="../MyRDP/Core/ConsoleTransfer.cs" Link="ConsoleTransfer.cs" />
+    <Compile Include="../MyRDP/Core/ConsoleClipboard.cs" Link="ConsoleClipboard.cs" />
     <Compile Include="../MyRDP/Core/ConsolePairing.cs" Link="ConsolePairing.cs" />
     <Compile Include="../MyRDP/Core/SecretClipboard.cs" Link="SecretClipboard.cs" />
     <Compile Include="../MyRDP/Core/PictureCheck.cs" Link="PictureCheck.cs" />

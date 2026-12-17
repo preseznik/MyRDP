@@ -14,7 +14,7 @@ using Keys = System.Windows.Forms.Keys;
 namespace MyRDP;
 
 // The LAN session never authenticates through RDP or the vault.
-internal sealed class SharedSurface : IConnection
+internal sealed partial class SharedSurface : IConnection
 {
     private readonly Server target;
     private readonly Action<Status> report;
@@ -92,6 +92,7 @@ internal sealed class SharedSurface : IConnection
     public SharedSurface(nint window, Server target, Action<Status> report, Action<string> hint, LanLog log)
     {
         this.target = target;
+        clipboardOwner = window;
         this.report = report;
         this.hint = hint;
         this.log = log;
@@ -164,7 +165,7 @@ internal sealed class SharedSurface : IConnection
         else displayHelp.Visibility = Visibility.Collapsed;
         string focus = !CanControl ? "View only" : engaged ? "Remote input · Ctrl+Alt to return" :
             AtConsole ? "Click to control" : "Use Move to console before leaving RDP";
-        hint(source + focus + (Statistics.Length == 0 ? "" : " · " + Statistics));
+        hint(source + focus + TransferHint + (Statistics.Length == 0 ? "" : " · " + Statistics));
     }
 
     internal void FocusFullScreen(Action exit)
@@ -439,6 +440,15 @@ internal sealed class SharedSurface : IConnection
         if (escape.Change((Keys)(int)args.OriginalKey, down, key.IsExtendedKey) ||
             !CanControl && args.OriginalKey == Windows.System.VirtualKey.Escape) { Release(); return; }
         if (!engaged || !CanControl) return;
+        if (down && !key.WasKeyDown && ClipboardEnabled && CanTransfer && pad.CtrlOnly &&
+            (args.OriginalKey == Windows.System.VirtualKey.C ||
+             args.OriginalKey == Windows.System.VirtualKey.V && consoleCopy != ClipboardSequence()))
+        {
+            // Companion applies the C/V stroke in order. LanGamepad ignores
+            // the matching key-up because this key never entered its held set.
+            _ = Exchange(args.OriginalKey == Windows.System.VirtualKey.C ? TransferOp.Copy : TransferOp.Paste);
+            return;
+        }
         if (key.ScanCode is > 0 and <= 127 && (!down || !key.WasKeyDown))
             pad.Key((int)key.ScanCode, key.IsExtendedKey, down);
     }
@@ -449,6 +459,7 @@ internal sealed class SharedSurface : IConnection
         escape.Reset();
         if (!engaged) return;
         engaged = false;
+        ++controlGeneration;
         shortcuts.Stop();
         poll.Stop();
         pad.Reset();
@@ -470,6 +481,7 @@ internal sealed class SharedSurface : IConnection
 
     public void Show(bool show)
     {
+        if (!show && visible) ++controlGeneration;
         visible = show;
         UpdateOptions();
         if (!show) Release();

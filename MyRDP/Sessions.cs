@@ -451,6 +451,12 @@ public sealed partial class MainWindow
             desktopActions.Children.Add(ActionButton("Win", (_, _) => (live.Surface as SharedSurface)?.RemoteStart()));
             desktopActions.Children.Add(ActionButton("Release input", (_, _) => (live.Surface as SharedSurface)?.Release()));
             actions.Children.Add(desktopActions);
+            lanActions.Children.Add(ActionButton("Clipboard & files", async (_, _) =>
+            {
+                if (ActiveSession == live && live.Surface is SharedSurface desktop)
+                    await Guard(() => ShowConsoleTransfers(live, desktop));
+                live.RefreshToolbar?.Invoke();
+            }));
             lanActions.Children.Add(ActionButton("Stream", async (_, _) =>
             {
                 if (live.Surface is SharedSurface desktop) await Guard(() => ShowStreamOptions(desktop));

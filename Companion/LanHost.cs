@@ -208,6 +208,7 @@ internal sealed partial class Companion
         try
         {
             var grant = setup?.Grant ?? LanPairing.Read();
+            var clipboardOwner = Handle;
             hotkey = RegisterHotKey(Handle, 1, 3, (int)Keys.F9);
             if (!hotkey) throw new InvalidOperationException("Free Ctrl+Alt+F9 and select Resume LAN.");
             string ready = $"LAN · {grant.Address}:{ShareTrust.Port} · {grant.Access}\nViewer {grant.Pin.Substring(0, 16)} · Ctrl+Alt+F9 pauses";
@@ -456,20 +457,21 @@ internal sealed partial class Companion
                 }
                 desktopHost.PrepareRdp = stop => ConsoleHandoff.PrepareRdp(grant.Access,
                     () => generation == Volatile.Read(ref desktopGeneration) && Volatile.Read(ref confirming) == 0, stop);
+                void Apply(ShareMessage packet)
+                {
+                    CheckSession();
+                    if (packet.Kind == ShareEvent.WakeDisplay) Interlocked.Exchange(ref wakeDisplay, 1);
+                    else if (packet.Kind == ShareEvent.RequestConsole) Interlocked.Exchange(ref moving, 1);
+                    else lock (input!) input.Apply(packet);
+                }
+                desktopHost.Transfer = (op, data) => ConsoleClipboard.Serve(op, data, clipboardOwner, CheckSession, Apply);
                 desktopHost.Serve(grant.Address, cert, grant.Pin, _ =>
                 {
                     token.ThrowIfCancellationRequested();
                     setup?.Ready(ShareTrust.Pin(cert));
                     setup = null;
                     ReportLan(ready, false);
-                }, Open, NextFrame,
-                    packet =>
-                    {
-                        CheckSession();
-                        if (packet.Kind == ShareEvent.WakeDisplay) Interlocked.Exchange(ref wakeDisplay, 1);
-                        else if (packet.Kind == ShareEvent.RequestConsole) Interlocked.Exchange(ref moving, 1);
-                        else lock (input!) input.Apply(packet);
-                    }, End, token);
+                }, Open, NextFrame, Apply, End, token);
             });
         }
         catch (Exception ex) when (!token.IsCancellationRequested)

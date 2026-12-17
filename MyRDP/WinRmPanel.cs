@@ -12,7 +12,7 @@ public sealed partial class MainWindow
         private readonly CheckBox https = new() { Content = "Use trusted HTTPS (5986)" };
         private readonly TextBox user = new() { Header = "Windows account", PlaceholderText = @"DOMAIN\user or PC\user" };
         private readonly PasswordBox password = new() { Header = "WinRM password · used once" };
-        private readonly CheckBox control = new() { Content = "Allow keyboard and mouse control" };
+        private readonly CheckBox control = new() { Content = "Allow control, clipboard and file transfers" };
         internal readonly ComboBox Method = new() { Header = "Console setup", HorizontalAlignment = HorizontalAlignment.Stretch };
         internal readonly StackPanel Fields;
 

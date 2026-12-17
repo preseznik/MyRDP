@@ -27,7 +27,7 @@ internal sealed class SecretClipboard
         finally { CloseClipboard(); }
     }
 
-    private static bool Put(uint format, byte[] bytes)
+    internal static bool Put(uint format, byte[] bytes)
     {
         IntPtr handle = GlobalAlloc(2 /* GMEM_MOVEABLE */, (UIntPtr)bytes.Length);
         try
