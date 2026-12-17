@@ -12,7 +12,9 @@ internal sealed class WindowsKey
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(nint hook);
     [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
     [DllImport("kernel32.dll")] private static extern nint GetModuleHandleW(nint name);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
 
     private readonly nint window;
     private readonly Action<Action> post;
@@ -21,6 +23,8 @@ internal sealed class WindowsKey
     private readonly Action<int, bool> send;
     private readonly Filter filter;
     private nint hook;
+    private readonly Filter tabFilter;
+    private nint tabHook;
     private int generation;
     private readonly HashSet<int> held = [];
     internal bool FullScreen { get; set; }
@@ -36,6 +40,7 @@ internal sealed class WindowsKey
         this.console = console;
         this.send = send;
         filter = OnKey;
+        tabFilter = OnTab;
     }
 
     public void Start()
@@ -45,6 +50,11 @@ internal sealed class WindowsKey
 
     public void Stop()
     {
+        if (tabHook != 0)
+        {
+            UnhookWindowsHookEx(tabHook);
+            tabHook = 0;
+        }
         if (!Active) return;
         UnhookWindowsHookEx(hook);
         hook = 0;
@@ -52,6 +62,36 @@ internal sealed class WindowsKey
         switches.Reset();
         foreach (var key in held.Order().ToArray()) send(key, true); // Tab before its modifiers
         held.Clear();
+    }
+
+    // WinUI can consume Tab for focus navigation before PreviewKeyDown.
+    // Handle only messages removed from this viewer's UI thread queue.
+    internal void StartConsoleTab()
+    {
+        const int whGetMessage = 3;
+        if (console && tabHook == 0)
+            tabHook = SetWindowsHookExW(whGetMessage, tabFilter, 0, GetCurrentThreadId());
+    }
+
+    private nint OnTab(int code, nint removed, nint message)
+    {
+        const int keyDown = 0x100, keyUp = 0x101, wmNull = 0;
+        if (code == 0 && removed == 1 && tabHook != 0)
+        {
+            // MSG starts with HWND, UINT message and pointer-aligned WPARAM.
+            int kind = Marshal.ReadInt32(message, nint.Size);
+            if (kind is keyDown or keyUp && Marshal.ReadIntPtr(message, 2 * nint.Size) == (int)Keys.Tab &&
+                (IsForeground || App.BackgroundSmoke))
+            {
+                var target = Marshal.ReadIntPtr(message);
+                if (target == window || IsChild(window, target))
+                {
+                    Marshal.WriteInt32(message, nint.Size, wmNull);
+                    send((int)Keys.Tab, kind == keyUp);
+                }
+            }
+        }
+        return CallNextHookEx(tabHook, code, removed, message);
     }
 
     private nint OnKey(int code, nint message, nint data)

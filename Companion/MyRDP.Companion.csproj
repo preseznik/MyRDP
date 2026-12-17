@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.12.2</Version>
+    <Version>0.12.3</Version>
     <DebugType>None</DebugType>
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
     <ProbeDir>$(MSBuildProjectDirectory)\obj\graphics</ProbeDir>

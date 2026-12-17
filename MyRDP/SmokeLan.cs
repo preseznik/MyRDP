@@ -259,6 +259,7 @@ public sealed partial class MainWindow
         var dropOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoreOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var shortcut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var windowKeys = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var switched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sendVideo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sendBlank = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -381,15 +382,29 @@ public sealed partial class MainWindow
                 await ssl.WriteAsync(default(StreamHeader).Encode(first.Length, CaptureSource.DXGI, restored), limit.Token);
                 await ssl.WriteAsync(first, limit.Token);
                 bool hardware = await ReadCredit();
-                foreach (var expected in new ShareMessage[] {
+                async Task Expect(params ShareMessage[] packets)
+                {
+                    foreach (var expected in packets)
+                    {
+                        await ssl.ReadExactlyAsync(data, limit.Token);
+                        if (!data.SequenceEqual(expected.Encode()))
+                            throw new InvalidDataException($"Console expected {expected.Kind} {expected.A}, got {(ShareEvent)data[0]} {BitConverter.ToInt32(data, 1)}.");
+                    }
+                }
+                ShareMessage[] tabs = [
+                    new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
+                    new(ShareEvent.KeyDown, 0x2a), new(ShareEvent.KeyDown, 15),
+                    new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, 0x2a)
+                ];
+                await Expect(tabs);
+                await Expect(new ShareMessage(ShareEvent.Release));
+                windowKeys.SetResult();
+                await Expect(tabs);
+                await Expect(
                     new(ShareEvent.KeyDown, 0x38), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
                     new(ShareEvent.KeyUp, 0x38), new(ShareEvent.Release),
                     new(ShareEvent.KeyDown, 0x5B, 1), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
-                    new(ShareEvent.KeyUp, 0x5B, 1) })
-                {
-                    await ssl.ReadExactlyAsync(data, limit.Token);
-                    if (!data.SequenceEqual(expected.Encode())) throw new InvalidDataException("Unexpected full-screen shortcut input.");
-                }
+                    new(ShareEvent.KeyUp, 0x5B, 1));
                 switched.SetResult();
                 if (sample == null) { await stop.Task.WaitAsync(limit.Token); return; }
                 await sendVideo.Task.WaitAsync(limit.Token);
@@ -455,6 +470,7 @@ public sealed partial class MainWindow
         var desktop = (SharedSurface)live.Surface!;
         if (!control)
         {
+            check(!desktop.FocusForControl(), "A view-only console cannot capture Tab");
             check(desktop.Fast == oldStream && desktop.Hardware == oldStream && !desktop.Gamepad &&
                 preferences.For(saved).Gamepad, "Saved stream options respect legacy and view-only limits");
             SaveDefaults(saved, new());
@@ -547,11 +563,43 @@ public sealed partial class MainWindow
             else preset.SelectedIndex = (int)StreamPreset.Desktop;
             Invoke(FindButton(currentDialog!, "Apply")!);
             await Task.Delay(350);
-            Invoke(FindButton(panel, "Full screen")!);
+            check(desktop.FocusForControl(), "Windowed console accepts keyboard focus");
+            await CheckTab();
+            desktop.Release();
+            await Task.WhenAny(fixture, windowKeys.Task).WaitAsync(limit.Token);
+            if (fixture.IsFaulted) await fixture;
+            check(!live.Indicator.Text.Contains("Remote input"), "Release returns windowed Tab navigation to the viewer");
+            var fullButton = FindButton(panel, "Full screen")!;
+            fullButton.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
             await Task.Delay(150);
+            Invoke(fullButton);
+            await Task.Delay(150);
+            if (fixture.IsFaulted) await fixture;
             check(live.Cell.Parent == Root && live.Cell.ActualWidth >= Root.ActualWidth - 1 && live.Cell.Background != null,
-                "LAN picture expands beyond tab chrome");
+                $"LAN picture expands beyond tab chrome ({live.State.Phase}, {live.Cell.ActualWidth}/{Root.ActualWidth})");
             await Capture("lan-fullscreen");
+            void PostConsoleKey(int key, int scan, bool up)
+            {
+                var target = GetFocus();
+                if (target == 0) target = Hwnd;
+                GetWindowThreadProcessId(target, out uint pid);
+                int flags = (scan << 16) | 1 | (up ? unchecked((int)0xc0000000) : 0);
+                if (pid != Environment.ProcessId || !PostMessageW(target, up ? 0x101u : 0x100u, key, flags))
+                    throw new InvalidOperationException("Expected a MyRDP test window.");
+            }
+            async Task CheckTab()
+            {
+                PostConsoleKey(9, 15, false);
+                PostConsoleKey(9, 15, true);
+                PostConsoleKey(16, 0x2a, false);
+                PostConsoleKey(9, 15, false);
+                PostConsoleKey(9, 15, true);
+                PostConsoleKey(16, 0x2a, true);
+                await Task.Delay(250);
+                if (fixture.IsFaulted) await fixture;
+                check(live.Indicator.Text.Contains("Remote input"), "Console retains focus after Tab and Shift+Tab");
+            }
+            await CheckTab();
             void Switch(int modifier)
             {
                 desktop.SendShortcut(modifier, false);
@@ -570,7 +618,7 @@ public sealed partial class MainWindow
             Switch((int)System.Windows.Forms.Keys.LWin);
             await Task.WhenAny(fixture, switched.Task).WaitAsync(limit.Token);
             if (fixture.IsFaulted) await fixture;
-            check(switched.Task.IsCompletedSuccessfully, "LAN peer receives Alt+Tab, release and Win+Tab with no background input");
+            check(switched.Task.IsCompletedSuccessfully, "LAN peer receives balanced Tab and Shift+Tab in both modes, plus full-screen Alt+Tab and Win+Tab");
             Invoke(FindButton(live.Cell, "Show controls")!);
             await Task.Delay(150);
             await Capture("lan-overlay");

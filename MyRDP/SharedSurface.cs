@@ -179,6 +179,7 @@ internal sealed class SharedSurface : IConnection
     private void Engage()
     {
         engaged = Active && visible && CanControl;
+        if (engaged) shortcuts.StartConsoleTab();
         if (engaged && exitFullScreen != null && !App.BackgroundSmoke) shortcuts.Start();
         if (gamepad && engaged) poll.Start();
         UpdateHint();
@@ -193,7 +194,7 @@ internal sealed class SharedSurface : IConnection
 
     internal void SendShortcut(int key, bool up)
     {
-        if (!engaged || !visible || !CanControl || exitFullScreen == null) return;
+        if (!engaged || !visible || !CanControl || exitFullScreen == null && key != (int)Keys.Tab) return;
         var vk = (Keys)key;
         var (scan, extended) = SwitchKeys.ConsoleKey(vk);
         if (escape.Change(vk, !up, extended)) { Release(); return; }
@@ -394,6 +395,13 @@ internal sealed class SharedSurface : IConnection
         return true;
     }
 
+    internal bool FocusForControl()
+    {
+        if (!Active || !visible || !CanControl || !canvas.Focus(FocusState.Pointer)) return false;
+        Engage();
+        return engaged;
+    }
+
     private void Pointer(object sender, PointerRoutedEventArgs args)
     {
         if (!Active || !visible || !viewer.CanControl || pixels == null) return;
@@ -411,9 +419,8 @@ internal sealed class SharedSurface : IConnection
         bool down = change is PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed or PointerUpdateKind.MiddleButtonPressed;
         if (inside && down)
         {
-            if (!canvas.Focus(FocusState.Pointer)) return;
+            if (!FocusForControl()) return;
             canvas.CapturePointer(args.Pointer);
-            Engage();
         }
         if (!engaged) return;
         args.Handled = true;
