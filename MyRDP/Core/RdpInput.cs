@@ -2,49 +2,48 @@ using System.Windows.Forms;
 
 namespace MyRDP;
 
-// Only capture Tab if the switching modifier was pressed in this foreground
-// session. Keep its matching key-up even when the modifier is released first.
+// Only redirect shortcuts started in this foreground desktop. Keep the matching
+// key-up even if the user releases the modifier first.
 internal sealed class SwitchKeys
 {
-    private bool leftWin, rightWin, leftAlt, tab;
+    private readonly HashSet<Keys> routed = [];
+    private bool leftAlt, leftCtrl, rightCtrl;
 
-    internal void Reset() => leftWin = rightWin = leftAlt = tab = false;
+    internal void Reset()
+    {
+        routed.Clear();
+        leftAlt = leftCtrl = rightCtrl = false;
+    }
 
-    internal bool Route(Keys key, bool up, bool fullScreen, bool console)
+    internal bool Route(Keys key, bool up, bool console)
     {
         switch (key)
         {
-            case Keys.LWin when !up || leftWin: leftWin = !up; return true;
-            case Keys.RWin when !up || rightWin: rightWin = !up; return true;
+            case Keys.LControlKey: leftCtrl = !up; return false;
+            case Keys.RControlKey: rightCtrl = !up; return false;
             case Keys.LMenu:
                 // RDP handles Alt natively. The LAN canvas needs the scan code.
-                if (up && !leftAlt) return false;
                 leftAlt = !up;
-                return console && fullScreen;
-            case Keys.Tab:
-                if (!tab && (up || !fullScreen || !(leftAlt || leftWin || rightWin))) return false;
-                tab = !up;
-                return true;
-            default: return false;
+                if (!console) return false;
+                break;
         }
-    }
+        if (up) return routed.Remove(key);
+        if (routed.Contains(key)) return true;
 
-    internal static (int Scan, bool Extended) ConsoleKey(Keys key) => key switch
-    {
-        Keys.LWin or Keys.RWin => ((int)key, true),
-        Keys.LMenu => (0x38, false),
-        Keys.Tab => (0x0F, false),
-        _ => throw new ArgumentOutOfRangeException(nameof(key))
-    };
-}
-
-internal static class WindowsKeyData
-{
-    // IMsRdpClientNonScriptable.SendKeys takes WM_KEYDOWN/UP lParam data.
-    public static int Encode(int key, bool up)
-    {
-        if (key is not (0x5B or 0x5C)) throw new ArgumentOutOfRangeException(nameof(key));
-        return (key << 16) | 0x01000001 | (up ? unchecked((int)0xC0000000) : 0);
+        bool win = routed.Contains(Keys.LWin) || routed.Contains(Keys.RWin);
+        bool ctrl = leftCtrl || rightCtrl;
+        bool capture = key switch
+        {
+            Keys.LWin or Keys.RWin or Keys.LMenu or Keys.PrintScreen => true,
+            Keys.LShiftKey or Keys.RShiftKey or Keys.RMenu => false,
+            Keys.Tab => leftAlt || win || (ctrl && !console),
+            Keys.Escape => leftAlt || ctrl || win,
+            Keys.F4 or Keys.Space => leftAlt || win,
+            Keys.Left or Keys.Right or Keys.Up or Keys.Down => win || (ctrl && leftAlt),
+            // Send Win shortcuts through the same queue as the Windows key.
+            _ => win && RemoteKeys.ScanCode(key).Scan is > 0 and <= 127
+        };
+        return capture && routed.Add(key);
     }
 }
 
@@ -52,24 +51,30 @@ internal static class WindowsKeyData
 // Track modifiers, never the characters typed. Right Alt can generate Ctrl (AltGr).
 internal sealed class RdpEscape
 {
-    private bool ctrl, alt, other, armed;
+    private bool leftCtrl, rightCtrl, alt, other, armed, used;
 
-    public void Reset() => ctrl = alt = other = armed = false;
+    public void Reset() => leftCtrl = rightCtrl = alt = other = armed = used = false;
 
     public bool Change(Keys key, bool down, bool extended)
     {
-        if (key is Keys.ControlKey or Keys.LControlKey or Keys.RControlKey) ctrl = down;
+        if (key == Keys.RControlKey || key == Keys.ControlKey && extended) rightCtrl = down;
+        else if (key is Keys.ControlKey or Keys.LControlKey) leftCtrl = down;
         else if (key == Keys.LMenu || key == Keys.Menu && !extended) alt = down;
         else
         {
-            if (down || ctrl || alt) armed = false;
+            if (leftCtrl || rightCtrl || alt) used = true;
             other = down;
             return false;
         }
-        if (down && ctrl && alt && !other) armed = true;
-        if (ctrl || alt) return false;
-        bool release = armed;
-        armed = false;
+        bool ctrl = leftCtrl || rightCtrl;
+        if (ctrl || alt)
+        {
+            used |= other;
+            armed |= ctrl && alt;
+            return false;
+        }
+        bool release = armed && !used;
+        armed = used = false;
         return release;
     }
 }

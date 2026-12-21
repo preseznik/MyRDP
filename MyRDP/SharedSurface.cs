@@ -98,7 +98,7 @@ internal sealed partial class SharedSurface : IConnection
         this.log = log;
         pad = new(packet => viewer.Input(packet));
         shortcuts = new WindowsKey(window, action => canvas.DispatcherQueue.TryEnqueue(() => action()),
-            SendShortcut, console: true) { FullScreen = true };
+            SendShortcut, console: true);
         stats.Tick += (_, _) =>
         {
             double elapsed = sample.Elapsed.TotalSeconds;
@@ -181,7 +181,7 @@ internal sealed partial class SharedSurface : IConnection
     {
         engaged = Active && visible && CanControl;
         if (engaged) shortcuts.StartConsoleTab();
-        if (engaged && exitFullScreen != null && !App.BackgroundSmoke) shortcuts.Start();
+        if (engaged && !App.BackgroundSmoke) shortcuts.Start();
         if (gamepad && engaged) poll.Start();
         UpdateHint();
     }
@@ -195,11 +195,11 @@ internal sealed partial class SharedSurface : IConnection
 
     internal void SendShortcut(int key, bool up)
     {
-        if (!engaged || !visible || !CanControl || exitFullScreen == null && key != (int)Keys.Tab) return;
+        if (!engaged || !visible || !CanControl) return;
         var vk = (Keys)key;
-        var (scan, extended) = SwitchKeys.ConsoleKey(vk);
+        var (scan, extended) = RemoteKeys.ScanCode(vk);
         if (escape.Change(vk, !up, extended)) { Release(); return; }
-        pad.Key(scan, extended, !up);
+        if (scan is > 0 and <= 127) pad.Key(scan, extended, !up);
     }
 
     public void RemoteStart()

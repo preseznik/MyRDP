@@ -59,7 +59,7 @@ public sealed partial class MainWindow
                 var (glyph, description) = name switch
                 {
                     "Win" => ("", "Open Start on the remote PC"),
-                    "Focus desktop" => ("\uE765", "Send keys to the remote desktop · Ctrl+Alt to return"),
+                    "Focus desktop" => ("\uE765", "Capture keyboard and shortcuts · Press and release Ctrl+left Alt alone to return"),
                     "Release input" => ("\uE765", "Release remote input · Ctrl+Alt"),
                     "Display" => ("\uE7F4", "Display size and scaling"),
                     "Full screen" => ("\uE740", "Full screen · Ctrl+Alt to return"),

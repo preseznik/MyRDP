@@ -17,6 +17,7 @@ internal sealed class WindowsKey
     [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
 
     private readonly nint window;
+    private readonly DesktopWindow? desktop;
     private readonly Action<Action> post;
     private readonly bool console;
     private readonly SwitchKeys switches = new();
@@ -27,11 +28,10 @@ internal sealed class WindowsKey
     private nint tabHook;
     private int generation;
     private readonly HashSet<int> held = [];
-    internal bool FullScreen { get; set; }
     internal bool Active => hook != 0;
 
     public WindowsKey(DesktopWindow host, Action<int, bool> send)
-        : this(host.Handle, action => host.BeginInvoke(action), send, false) { }
+        : this(host.Handle, action => host.BeginInvoke(action), send, false) => desktop = host;
 
     internal WindowsKey(nint window, Action<Action> post, Action<int, bool> send, bool console)
     {
@@ -60,7 +60,9 @@ internal sealed class WindowsKey
         hook = 0;
         generation++;
         switches.Reset();
-        foreach (var key in held.Order().ToArray()) send(key, true); // Tab before its modifiers
+        // Release the shortcut before its modifiers, including keys such as F4.
+        foreach (var key in held.OrderBy(k => (Keys)k is Keys.LWin or Keys.RWin or Keys.LMenu).ToArray())
+            send(key, true);
         held.Clear();
     }
 
@@ -106,7 +108,10 @@ internal sealed class WindowsKey
 
     internal bool Route(int key, bool up)
     {
-        if (!Foreground || !switches.Route((Keys)key, up, FullScreen, console)) return false;
+        if (!Foreground || !switches.Route((Keys)key, up, console)) return false;
+        // A swallowed shortcut may never reach WM_INPUT. It still counts as a
+        // third key, so Ctrl+Alt+Tab must not trigger the release gesture.
+        desktop?.KeyboardGesture((Keys)key, (ushort)(up ? 1 : 0));
         int current = generation;
         // Keep COM work out of the system callback. A hidden or replaced tab drops queued input.
         post(() =>

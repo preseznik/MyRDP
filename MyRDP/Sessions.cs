@@ -99,7 +99,7 @@ public sealed partial class MainWindow
             options.SelectedIndex = (int)desktop.Mode;
         }
         var panel = new StackPanel { Spacing = 12, Children = { options, Label(fullScreen
-            ? "Press and release Ctrl+Alt to return to this window. Ctrl+Alt+Left also releases the keyboard."
+            ? "Press and release Ctrl+left Alt alone to return to this window. Other shortcuts stay on the remote desktop."
             : "Resize asks the remote PC to match this window. Fit scales the current picture locally. Fixed requests a specific resolution. If the server keeps its own resolution, MyRDP fits the picture unless you choose Actual pixels.") } };
         panel.Children.Add(Label(desktop.DisplaySummary, 13));
         var remember = new CheckBox { Content = "Save as default for this connection" };
@@ -439,7 +439,7 @@ public sealed partial class MainWindow
 
         if (server.Protocol == Protocol.RDP)
         {
-            ToolTipService.SetToolTip(keyboard, "Send shortcuts to this PC. Press and release Ctrl+Alt to return here.");
+            ToolTipService.SetToolTip(keyboard, "Send shortcuts to the remote desktop. Press and release Ctrl+left Alt alone to return here.");
             desktopActions.Children.Add(keyboard);
             var win = ActionButton("Win", (_, _) => (live.Surface as RdpSurface)?.ShowRemoteStart());
             ToolTipService.SetToolTip(win, "Open Start on the remote PC");

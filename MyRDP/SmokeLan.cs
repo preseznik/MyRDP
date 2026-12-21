@@ -455,6 +455,11 @@ public sealed partial class MainWindow
                     new(ShareEvent.KeyUp, 15), new(ShareEvent.KeyUp, 0x1d)
                 ];
                 await Expect(tabs);
+                await Expect(
+                    new(ShareEvent.KeyDown, 0x38), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
+                    new(ShareEvent.KeyUp, 0x38),
+                    new(ShareEvent.KeyDown, 0x5C, 1), new(ShareEvent.KeyDown, 15), new(ShareEvent.KeyUp, 15),
+                    new(ShareEvent.KeyUp, 0x5C, 1));
                 foreach (var op in new[] { TransferOp.Copy, TransferOp.Paste })
                 {
                     if (op == TransferOp.Paste)
@@ -472,7 +477,8 @@ public sealed partial class MainWindow
                     await ssl.WriteAsync(default(StreamHeader).Encode(0, CaptureSource.DXGI, restored), limit.Token);
                     hardware = await ReadCredit();
                 }
-                await Expect(new ShareMessage(ShareEvent.Release));
+                await Expect(new(ShareEvent.KeyDown, 0x1d), new(ShareEvent.KeyDown, 0x38),
+                    new(ShareEvent.KeyUp, 0x38), new(ShareEvent.Release));
                 windowKeys.SetResult();
                 await Expect(tabs);
                 await Expect(
@@ -657,6 +663,8 @@ public sealed partial class MainWindow
             await Task.Delay(350);
             check(desktop.ClipboardEnabled && desktop.FocusForControl(), "Windowed console accepts keyboard focus");
             await CheckTab();
+            Switch((int)System.Windows.Forms.Keys.LMenu);
+            Switch((int)System.Windows.Forms.Keys.RWin);
             foreach (var (vk, scan, outcome) in new[] { (67, 0x2e, "No new copy"), (86, 0x2f, "Paste sent") })
             {
                 if (vk == 86)
@@ -677,10 +685,14 @@ public sealed partial class MainWindow
                 if (fixture.IsFaulted) await fixture;
                 check(live.Indicator.Text.Contains(outcome), $"Console Ctrl+{(char)vk} reaches the paired peer before Ctrl release");
             }
-            desktop.Release();
+            PostConsoleKey(17, 0x1d, false);
+            await Task.Delay(100);
+            desktop.SendShortcut((int)System.Windows.Forms.Keys.LMenu, false);
+            desktop.SendShortcut((int)System.Windows.Forms.Keys.LMenu, true);
+            PostConsoleKey(17, 0x1d, true);
             await Task.WhenAny(fixture, windowKeys.Task).WaitAsync(limit.Token);
             if (fixture.IsFaulted) await fixture;
-            check(!live.Indicator.Text.Contains("Remote input"), "Release returns windowed Tab navigation to the viewer");
+            check(!live.Indicator.Text.Contains("Remote input"), "Ctrl+Alt alone returns windowed Tab navigation to the viewer");
             var fullButton = FindButton(panel, "Full screen")!;
             fullButton.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
             await Task.Delay(150);
@@ -735,7 +747,7 @@ public sealed partial class MainWindow
             Switch((int)System.Windows.Forms.Keys.LWin);
             await Task.WhenAny(fixture, switched.Task).WaitAsync(limit.Token);
             if (fixture.IsFaulted) await fixture;
-            check(switched.Task.IsCompletedSuccessfully, "LAN peer receives balanced Tab and Shift+Tab in both modes, plus full-screen Alt+Tab and Win+Tab");
+            check(switched.Task.IsCompletedSuccessfully, "LAN peer receives balanced Tab, Shift+Tab, Alt+Tab and Win+Tab in both modes");
             Invoke(FindButton(live.Cell, "Show controls")!);
             await Task.Delay(150);
             await Capture("lan-overlay");

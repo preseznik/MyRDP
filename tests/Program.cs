@@ -109,7 +109,7 @@ try
             !new AgentRequest(AgentAction.Key, id, new string('x', 49)).Valid(),
             "Reject hidden Enter, terminal arguments and oversized chords");
         Check(RemoteKeys.Chord("Win+R").SequenceEqual([Keys.LWin, Keys.R]) &&
-            RemoteKeys.Data(Keys.LWin, true) == WindowsKeyData.Encode(0x5B, true) &&
+            RemoteKeys.Data(Keys.LWin, true) == unchecked((int)0xC15B0001) &&
             RemoteKeys.Character('A').Contains(Keys.LShiftKey), "Remote Win+R and typing use extended keyboard scan codes");
         Reject<FormatException>(() => RemoteKeys.Chord("R+Win"), "Reject ambiguous key order");
         var sent = new List<Keys[]>();
@@ -455,15 +455,14 @@ try
         await ShareTests.Packaged(temp, newer, Check, args.Contains("--media"));
     }
     var escape = new RdpEscape();
-    Check(WindowsKeyData.Encode(0x5B, false) == 0x015B0001 && WindowsKeyData.Encode(0x5B, true) == unchecked((int)0xC15B0001) &&
-          WindowsKeyData.Encode(0x5C, false) == 0x015C0001, "Windows-only extended scan codes and balanced up transitions");
-    Reject<ArgumentOutOfRangeException>(() => WindowsKeyData.Encode(0x41, false), "Reject non-Windows keys in modifier route");
+    Check(RemoteKeys.Data(Keys.LWin, false) == 0x015B0001 && RemoteKeys.Data(Keys.RWin, false) == 0x015C0001,
+        "Both Windows keys use extended scan codes");
     Check(RemoteKeys.Data(Keys.Tab, false) == 0x000F0001 && RemoteKeys.Data(Keys.Tab, true) == unchecked((int)0xC00F0001),
         "SendKeys uses the normal Tab scan code for remote task switching");
     foreach (bool console in new[] { false, true })
     {
         var switching = new SwitchKeys();
-        bool Route(Keys key, bool up = false) => switching.Route(key, up, true, console);
+        bool Route(Keys key, bool up = false) => switching.Route(key, up, console);
         Check(!Route(Keys.Tab) && !Route(Keys.Tab, true) && !Route(Keys.RMenu) && !Route(Keys.Tab) &&
             !Route(Keys.RMenu, true), "Plain Tab and AltGr stay on the normal input path");
         foreach (var modifier in new[] { Keys.LMenu, Keys.LWin, Keys.RWin })
@@ -471,16 +470,36 @@ try
             bool captureModifier = console || modifier != Keys.LMenu;
             Check(Route(modifier) == captureModifier && Route(Keys.Tab) && Route(Keys.Tab, true) &&
                 Route(Keys.Tab) && Route(modifier, true) == captureModifier && Route(Keys.Tab, true) && !Route(Keys.Tab),
-                $"Full screen forwards repeated {modifier}+Tab and balances early release (console={console})");
+                $"Focused desktop forwards repeated {modifier}+Tab and balances early release (console={console})");
             Route(modifier);
             Route(Keys.Tab);
             switching.Reset();
             Check(!Route(modifier, true) && !Route(Keys.Tab, true) && !Route(Keys.Tab),
                 $"Focus loss clears {modifier}+Tab and leaves subsequent releases local");
-            switching.Route(modifier, false, false, console);
-            Check(!switching.Route(Keys.Tab, false, false, console), "Windowed Tab routing is unchanged");
-            switching.Reset();
         }
+        foreach (var key in new[] { Keys.F4, Keys.Escape, Keys.Space })
+        {
+            Check(Route(Keys.LMenu) == console && Route(key) && Route(Keys.LMenu, true) == console &&
+                Route(key, true) && !Route(key), $"Alt+{key} stays remote only while captured");
+        }
+        foreach (var key in new[] { Keys.R, Keys.E, Keys.D, Keys.Left, Keys.D1, Keys.Home, Keys.Enter })
+        {
+            Check(!Route(key) && Route(Keys.LWin) && Route(key) && Route(Keys.LWin, true) && Route(key, true) &&
+                !Route(key, true), $"Win+{key} uses one ordered shortcut path with a balanced release");
+        }
+        foreach (var ctrlKey in new[] { Keys.LControlKey, Keys.RControlKey })
+        {
+            Check(!Route(ctrlKey) && Route(Keys.Tab) == !console && Route(Keys.Tab, true) == !console &&
+                Route(Keys.Escape) && !Route(ctrlKey, true) && Route(Keys.Escape, true) && !Route(Keys.Escape),
+                "Ctrl+Esc stays remote and Console Ctrl+Tab uses its existing tab handler");
+        }
+        Check(Route(Keys.PrintScreen) && Route(Keys.PrintScreen, true) && RemoteKeys.ScanCode(Keys.PrintScreen).Scan > 0,
+            "Print Screen targets the focused desktop");
+        Check(!Route(Keys.LControlKey) && Route(Keys.LMenu) == console &&
+            Route(Keys.Left) && Route(Keys.Left, true) && Route(Keys.Right) && Route(Keys.Right, true),
+            "Ctrl+Alt+Left and Ctrl+Alt+Right go to the focused desktop");
+        Check(!Route(Keys.End) && !Route(Keys.End, true) && Route(Keys.LMenu, true) == console && !Route(Keys.LControlKey, true),
+            "Leave Ctrl+Alt+End on the native input path");
     }
     foreach (var (modifier, scan, extended) in new[] { (Keys.LMenu, 0x38, 0), (Keys.LWin, 0x5B, 1), (Keys.RWin, 0x5C, 1) })
     {
@@ -488,7 +507,7 @@ try
         var keyboard = new LanGamepad(sent.Add);
         foreach (var (key, down) in new[] { (modifier, true), (Keys.Tab, true), (Keys.Tab, false), (modifier, false) })
         {
-            var code = SwitchKeys.ConsoleKey(key);
+            var code = RemoteKeys.ScanCode(key);
             keyboard.Key(code.Scan, code.Extended, down);
         }
         Check(sent.All(packet => packet.Valid) && sent.SequenceEqual(new ShareMessage[] {
@@ -500,14 +519,21 @@ try
     bool Alt(bool down) => escape.Change(Keys.Menu, down, false);
     Check(!Ctrl(true) && !Alt(true) && !Ctrl(false) && Alt(false), "Ctrl+Alt releases only after both keys come up");
     Check(!Alt(true) && !Ctrl(true) && !Alt(false) && Ctrl(false), "Alt then Ctrl also releases");
-    foreach (var key in new[] { Keys.End, Keys.Delete, Keys.Tab, Keys.Left, Keys.E, Keys.ShiftKey, Keys.LWin })
+    foreach (var key in new[] { Keys.End, Keys.Delete, Keys.Tab, Keys.Left, Keys.Right, Keys.E, Keys.ShiftKey, Keys.LWin })
     {
         Ctrl(true);
         Alt(true);
         escape.Change(key, true, false);
         escape.Change(key, false, false);
+        Ctrl(true); // A repeating modifier cannot rearm a used chord.
         Check(!Alt(false) && !Ctrl(false), $"Preserve Ctrl+Alt+{key}");
     }
+    Ctrl(true);
+    escape.Change(Keys.Tab, true, false);
+    escape.Change(Keys.Tab, false, false);
+    Check(!Alt(true) && !Alt(false) && !Ctrl(false), "A shortcut already in progress cannot release the keyboard");
+    Check(!Ctrl(true) && !escape.Change(Keys.ControlKey, true, true) && !Alt(true) && !Ctrl(false) &&
+        !Alt(false) && escape.Change(Keys.ControlKey, false, true), "Release waits for both Ctrl keys and left Alt");
     Ctrl(true);
     escape.Change(Keys.Menu, true, true);
     escape.Change(Keys.Menu, false, true);

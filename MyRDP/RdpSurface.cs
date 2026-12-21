@@ -79,7 +79,7 @@ internal sealed partial class RdpSurface : IConnection
             else windowsKey.Stop();
             if (!disposed) KeyboardChanged?.Invoke(active);
             if (active && CanDisplay && !windowsKey.Active)
-                KeyboardWarning?.Invoke("Use the Win button to send the Windows key.");
+                KeyboardWarning?.Invoke("Shortcut capture unavailable · Use the Win button for Start.");
         };
         resize.Tick += (_, _) => ResizeDesktop();
         host.FormClosing += (_, e) =>
@@ -128,7 +128,7 @@ internal sealed partial class RdpSurface : IConnection
         if (disposed || !DisplayConnected || reconnecting) return;
         try
         {
-            int data = key == (int)Forms.Keys.Tab ? RemoteKeys.Data(Forms.Keys.Tab, up) : WindowsKeyData.Encode(key, up);
+            int data = RemoteKeys.Data((Forms.Keys)key, up);
             var input = (IMsRdpClientNonScriptable)Client.GetOcx()!;
             input.SendKeys(1, ref up, ref data);
         }
@@ -159,7 +159,6 @@ internal sealed partial class RdpSurface : IConnection
         if (disposed || cell == null || !KeyboardEngaged)
             throw new InvalidOperationException("MyRDP could not capture the keyboard. Activate the desktop and try full screen again.");
         fullScreen = bounds;
-        windowsKey.FullScreen = true;
         Arrange(cell);
         ShowFullScreenBar();
         FocusDesktop();
@@ -174,7 +173,6 @@ internal sealed partial class RdpSurface : IConnection
     {
         if (fullScreen == null) return;
         fullScreen = null;
-        windowsKey.FullScreen = false;
         fullScreenBar?.Dispose();
         fullScreenBar = null;
         if (cell != null) Arrange(cell);
@@ -220,6 +218,10 @@ internal sealed partial class RdpSurface : IConnection
         Client.ColorDepth = 32;
         Client.SecuredSettings2.KeyboardHookMode = 1; // Apply Windows shortcuts on the remote PC, even windowed.
         var a = Client.AdvancedSettings9;
+        // MyRDP owns focus and full screen. Only Ctrl+Alt alone should leave either.
+        a.HotKeyFocusReleaseLeft = 0;
+        a.HotKeyFocusReleaseRight = 0;
+        a.HotKeyFullScreen = 0;
         a.EnableWindowsKey = 1;
         a.RDPPort = server.Port;
         bool interactive = server.PromptInWindows || password == null;
@@ -367,7 +369,6 @@ internal sealed partial class RdpSurface : IConnection
             report(Status.Rdp(e.discReason, server.Gateway.Length > 0,
                 new RdpDetails(interactive, extended, logonError, fatalError, explanation)));
         };
-        Client.OnFocusReleased += (_, _) => ReturnToHost();
         Client.OnNetworkStatusChanged += (_, e) =>
         {
             if (signedIn && !disposed && !reconnecting) NetworkQuality?.Invoke(e.qualityLevel);
@@ -480,7 +481,6 @@ internal sealed partial class RdpSurface : IConnection
         {
             windowsKey.Stop();
             fullScreen = null;
-            windowsKey.FullScreen = false;
             fullScreenBar?.Dispose();
             fullScreenBar = null;
         }

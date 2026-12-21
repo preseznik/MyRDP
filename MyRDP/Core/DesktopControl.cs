@@ -129,11 +129,17 @@ internal static class RemoteKeys
         if (run || request.Action == AgentAction.Command) press(Chord("Enter"));
     }
 
-    internal static int Data(Keys key, bool up)
+    internal static (int Scan, bool Extended) ScanCode(Keys key)
     {
         uint scan = MapVirtualKey((uint)key, 4);
+        return ((int)(scan & 255), scan >> 8 == 0xe0);
+    }
+
+    internal static int Data(Keys key, bool up)
+    {
+        var (scan, extended) = ScanCode(key);
         if (scan == 0) throw new FormatException("Key unavailable on this keyboard.");
-        return ((int)(scan & 255) << 16) | 1 | (scan >> 8 == 0xe0 ? 1 << 24 : 0) |
+        return (scan << 16) | 1 | (extended ? 1 << 24 : 0) |
             (up ? unchecked((int)0xc0000000) : 0);
     }
 }

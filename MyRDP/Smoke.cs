@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Keys = System.Windows.Forms.Keys;
 
 namespace MyRDP;
 
@@ -613,6 +614,9 @@ public sealed partial class MainWindow
                 surface.Arrange(Rows);
                 var settings = surface.Client.AdvancedSettings9;
                 Check(surface.Client.SecuredSettings2.KeyboardHookMode == 1 && settings.EnableWindowsKey != 0, "Windowed and full-screen RDP shortcuts");
+                Check(settings.HotKeyFocusReleaseLeft == 0 && settings.HotKeyFocusReleaseRight == 0,
+                    "Native RDP focus release shortcuts are disabled");
+                Check(settings.HotKeyFullScreen == 0, "Ctrl+Alt+Break cannot toggle the native RDP window");
                 Check(settings.EnableAutoReconnect && settings.MaxReconnectAttempts == Status.RetryLimit, "Native reconnect limit");
                 var prompts = (MSTSCLib.IMsRdpClientNonScriptable5)surface.Client.GetOcx()!;
                 Check(settings.AuthenticationLevel == (viaGateway ? 1u : 2u) && settings.EnableCredSspSupport &&
@@ -790,25 +794,68 @@ public sealed partial class MainWindow
                 Check(!probe.Client.AdvancedSettings9.SmartSizing, "1:1 disables smart sizing");
                 probe.SetMode(DesktopMode.Fit);
                 Check(probe.Client.AdvancedSettings9.SmartSizing, "Fit enables smart sizing");
-                if (App.BackgroundSmoke) Check(!probe.KeyboardEngaged && !((DesktopWindow)host).Listening,
-                    "Background desktop leaves keyboard input alone");
+                var native = (DesktopWindow)host;
+                // Feed the viewer only. Never inject test keystrokes into Windows.
+                void CtrlAlt(Keys extra = Keys.None)
+                {
+                    native.KeyboardGesture(Keys.ControlKey, 0);
+                    native.KeyboardGesture(Keys.Menu, 0);
+                    if (extra != Keys.None)
+                    {
+                        native.KeyboardGesture(extra, 2);
+                        native.KeyboardGesture(extra, 3);
+                    }
+                    native.KeyboardGesture(Keys.Menu, 1);
+                    native.KeyboardGesture(Keys.ControlKey, 1);
+                }
+                if (App.BackgroundSmoke)
+                {
+                    Check(!probe.KeyboardEngaged && !native.Listening, "Background desktop leaves keyboard input alone");
+                    int releases = 0;
+                    void Released() => releases++;
+                    native.ReleaseFocus += Released;
+                    CtrlAlt(Keys.Left);
+                    CtrlAlt(Keys.Right);
+                    CtrlAlt(Keys.End);
+                    Check(releases == 0, "Ctrl+Alt with arrows or End never requests a keyboard release");
+                    CtrlAlt();
+                    native.ReleaseFocus -= Released;
+                    Check(releases == 1, "Ctrl+Alt alone requests one keyboard release");
+                }
                 if (checkFocus)
                 {
                     await WaitForForeground();
-                    var native = (DesktopWindow)host;
                     Invoke(FindButton(desktop.Tab, "Focus desktop") ?? FindButton((Grid)desktop.Tab.Content, "Focus desktop")!);
                     await Task.Delay(150);
                     Check(probe.KeyboardEngaged, "Native keyboard and Windows key active only in foreground desktop");
                     var routed = new List<int>();
-                    var testKeys = new WindowsKey(native, (key, up) => routed.Add(WindowsKeyData.Encode(key, up)));
+                    var testKeys = new WindowsKey(native, (key, up) => routed.Add(RemoteKeys.Data((Keys)key, up)));
                     testKeys.Start();
-                    Check(testKeys.Active && testKeys.Route(0x5B, false) && !testKeys.Route(0x52, false) &&
-                        testKeys.Route(0x5B, true), "Only route the Windows modifier on a focused desktop");
+                    Check(testKeys.Active && testKeys.Route(0x5B, false) && testKeys.Route(0x52, false) &&
+                        testKeys.Route(0x52, true) && testKeys.Route(0x5B, true), "Windowed desktop captures Win+R");
+                    await Task.Delay(150);
+                    Check(routed.SequenceEqual(new[] { 0x015B0001, RemoteKeys.Data(Keys.R, false), RemoteKeys.Data(Keys.R, true),
+                        unchecked((int)0xC15B0001) }), "Win+R sent in order");
+                    native.KeyboardGesture(Keys.ControlKey, 0);
+                    native.KeyboardGesture(Keys.Menu, 0);
+                    testKeys.Route((int)Keys.LMenu, false);
+                    Check(testKeys.Route((int)Keys.Tab, false) && testKeys.Route((int)Keys.Tab, true),
+                        "Windowed desktop captures Alt+Tab");
+                    testKeys.Route((int)Keys.LMenu, true);
+                    native.KeyboardGesture(Keys.Menu, 1);
+                    native.KeyboardGesture(Keys.ControlKey, 1);
                     await Task.Delay(150);
                     testKeys.Stop();
-                    Check(routed.SequenceEqual(new[] { 0x015B0001, unchecked((int)0xC15B0001) }) &&
-                        !testKeys.Route(0x5B, false), "Simulated Win down/up routed and local input restored");
+                    Check(probe.KeyboardEngaged && !testKeys.Route(0x5B, false),
+                        "Intercepted Ctrl+Alt+Tab leaves RDP in control and stopped hooks ignore input");
                     Check(FindButton((Grid)desktop.Tab.Content, "Win") != null, "Dedicated remote Start action");
+                    CtrlAlt(Keys.Left);
+                    events.OnFocusReleased(-1);
+                    await Task.Delay(150);
+                    Check(probe.KeyboardEngaged, "Ctrl+Alt+Left keeps the windowed desktop focused");
+                    CtrlAlt();
+                    await Task.Delay(300);
+                    Check(!probe.KeyboardEngaged && !native.ContainsFocus, "Ctrl+Alt alone releases the windowed desktop");
                     var monitor = System.Windows.Forms.Screen.FromHandle(Hwnd);
                     var full = ChooseDisplay(desktop, true);
                     await Task.Delay(320);
@@ -817,11 +864,11 @@ public sealed partial class MainWindow
                     await full;
                     await Task.Delay(160);
                     Check(host.Bounds == monitor.Bounds && probe.KeyboardEngaged, "Full-screen native bounds and remote keyboard engaged");
-                    // Exercise the gesture without injecting any OS input or typing in other windows.
-                    native.KeyboardGesture(System.Windows.Forms.Keys.ControlKey, 0);
-                    native.KeyboardGesture(System.Windows.Forms.Keys.Menu, 0);
-                    native.KeyboardGesture(System.Windows.Forms.Keys.Menu, 1);
-                    native.KeyboardGesture(System.Windows.Forms.Keys.ControlKey, 1);
+                    CtrlAlt(Keys.Right);
+                    events.OnFocusReleased(1);
+                    await Task.Delay(150);
+                    Check(host.Bounds == monitor.Bounds && probe.KeyboardEngaged, "Ctrl+Alt+Right keeps full screen focused");
+                    CtrlAlt();
                     await Task.Delay(300);
                     Check(!probe.KeyboardEngaged && !native.Listening && !native.ContainsFocus && host.Bounds != monitor.Bounds,
                         "Simulated Ctrl+Alt releases keyboard and returns to host");
