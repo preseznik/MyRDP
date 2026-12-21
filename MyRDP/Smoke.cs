@@ -647,9 +647,9 @@ public sealed partial class MainWindow
                 AppWindow.Move(position);
                 var size = AppWindow.Size;
                 AppWindow.Resize(new(size.Width - 48, size.Height - 36));
-                await Task.Delay(250);
-                Check(host.Width < bounds.Width && host.Height < bounds.Height && probe.Client.Size == host.ClientSize,
-                    "RDP resizes with window");
+                bool Resized() => host.Width < bounds.Width && host.Height < bounds.Height && probe.Client.Size == host.ClientSize;
+                for (int i = 0; i < 40 && !Resized(); i++) await Task.Delay(50);
+                Check(Resized(), $"RDP resizes with window (before={bounds.Size}, host={host.ClientSize}, control={probe.Client.Size})");
                 AppWindow.Resize(size);
                 Tabs.SelectedItem = Home;
                 await Task.Delay(160);
@@ -682,9 +682,19 @@ public sealed partial class MainWindow
                 Check(probe.DisplaySummary.Contains("Actual pixels") && !probe.Client.AdvancedSettings9.SmartSizing,
                     "Actual pixels keeps local scaling off");
                 probe.SetMode(DesktopMode.Fit);
+                events.OnRemoteDesktopSizeChange(original.Width * 2, original.Height);
+                await Task.Delay(150);
+                var fitted = probe.Client.Bounds;
+                Check(fitted.Width == original.Width && Math.Abs(fitted.Height * 2 - original.Height) <= 1 &&
+                    Math.Abs(fitted.Top * 2 + fitted.Height - original.Height) <= 1 && probe.Viewport == fitted.Size,
+                    "Fit centers the ActiveX picture and input area when only the width needs shrinking");
+                probe.SetMode(DesktopMode.Native);
+                Check(probe.Client.Bounds == host.ClientRectangle, "Actual pixels removes fit margins");
+                probe.SetMode(DesktopMode.Fit);
                 events.OnRemoteDesktopSizeChange(original.Width, original.Height);
                 await Task.Delay(150);
-                Check(probe.Client.AdvancedSettings9.SmartSizing && probe.DisplaySummary.Contains("Smart sizing"),
+                Check(probe.Client.Bounds == host.ClientRectangle && probe.Client.AdvancedSettings9.SmartSizing &&
+                    probe.DisplaySummary.Contains("Smart sizing"),
                     "Guest resolution change keeps the fitted view");
                 probe.SetMode(DesktopMode.Resize);
                 events.OnLoginComplete();
@@ -835,11 +845,22 @@ public sealed partial class MainWindow
                 using (var secondMarker = new System.Windows.Forms.Panel {
                     BackColor = System.Drawing.Color.CornflowerBlue, Bounds = new(40, 35, 185, 110) })
                 {
-                    host.Controls.Add(marker);
-                    _ = marker.Handle;
-                    marker.BringToFront();
-                    otherRdp.Client.Parent!.Controls.Add(secondMarker);
-                    secondMarker.BringToFront();
+                    // The preview strip can move the fitted picture inside its host.
+                    static void AddMarker(RdpSurface surface, System.Windows.Forms.Panel panel)
+                    {
+                        var client = surface.Client;
+                        var offset = panel.Location;
+                        void Align(object? sender, EventArgs args) =>
+                            panel.Location = new(client.Left + offset.X, client.Top + offset.Y);
+                        client.Parent!.Controls.Add(panel);
+                        client.LocationChanged += Align;
+                        panel.Disposed += (_, _) => client.LocationChanged -= Align;
+                        Align(null, EventArgs.Empty);
+                        _ = panel.Handle;
+                        panel.BringToFront();
+                    }
+                    AddMarker(probe, marker);
+                    AddMarker(otherRdp, secondMarker);
                     library.Servers.Add(desktop.Server);
                     var issue = AgentAccess(desktop.Server);
                     await Task.Delay(350);
@@ -868,11 +889,13 @@ public sealed partial class MainWindow
                     var picture = await AgentGrant.Request(testKey, new(AgentAction.Screen, handle));
                     Check(picture.Success && picture.Image != null && picture.Message.Contains("frame="),
                         "MCP screen returns the assigned background window " + picture.Message);
-                    using (var decoded = new System.Drawing.Bitmap(new MemoryStream(Convert.FromBase64String(picture.Image!))))
+                    void CheckMarker(string image)
                     {
-                        var pixel = decoded.GetPixel(100 * decoded.Width / host.Width, 90 * decoded.Height / host.Height);
+                        using var decoded = new System.Drawing.Bitmap(new MemoryStream(Convert.FromBase64String(image)));
+                        var pixel = decoded.GetPixel(100 * decoded.Width / probe.Viewport.Width, 90 * decoded.Height / probe.Viewport.Height);
                         Check(pixel.G > pixel.R + 40 && pixel.G > pixel.B + 25, "Image contains the assigned green marker");
                     }
+                    CheckMarker(picture.Image!);
                     Check(previews.Count == 2 && previews[desktop].Image.Source != null && previews[other].Image.Source != null,
                         "Expanded strip paints the active and hidden desktop");
                     await Capture("session-previews");
@@ -894,9 +917,12 @@ public sealed partial class MainWindow
                     Check(ActiveSession == desktop && host.Visible && !this.control.Paused, "Show session opens the assigned desktop on demand");
                     Invoke(previews[other].Tile);
                     await Task.Delay(650);
-                    Check(ActiveSession == other && !this.control.Paused && controlledTab == desktop &&
-                        (await AgentGrant.Request(testKey, new(AgentAction.Screen, this.control.Id))).Success,
+                    Check(ActiveSession == other && !this.control.Paused && controlledTab == desktop,
                         "Switching tabs preserves background control of the original session");
+                    var backgroundFrame = await AgentGrant.Request(testKey, new(AgentAction.Screen, this.control.Id));
+                    Check(backgroundFrame.Success && backgroundFrame.Image != null,
+                        $"Background screen after tab switch (control={probe.Client.Bounds}, marker={marker.Bounds})");
+                    CheckMarker(backgroundFrame.Image!);
                     await Capture("both-previews");
                     Check(previews[other].Image.Source != null && previews[desktop].Image.Source != null, "Both sessions have previews after switching tabs");
                     if (App.BackgroundSmoke && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter window)

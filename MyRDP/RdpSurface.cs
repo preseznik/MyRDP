@@ -25,7 +25,7 @@ internal sealed partial class RdpSurface : IConnection
     private readonly Owner owner;
     private readonly DesktopWindow host = new()
     {
-        FormBorderStyle = Forms.FormBorderStyle.None, ShowInTaskbar = false,
+        FormBorderStyle = Forms.FormBorderStyle.None, ShowInTaskbar = false, BackColor = System.Drawing.Color.Black,
         StartPosition = Forms.FormStartPosition.Manual, AutoScaleMode = Forms.AutoScaleMode.None
     };
     public Action? CloseRequested { get; set; }
@@ -391,9 +391,12 @@ internal sealed partial class RdpSurface : IConnection
     private bool CanDisplay => !disposed && DisplayConnected && !reconnecting && visible && host.Visible;
     private bool CanResize => CanDisplay && (Mode == DesktopMode.Resize || DesktopSize.Fixed(Mode) != null);
 
+    private void FitClient() => host.Padding = DesktopSize.FitPadding(Mode, remoteSize, host.ClientSize);
+
     private void ApplyLocalScale()
     {
         if (!CanDisplay) return;
+        FitClient();
         uint target = DesktopSize.FitZoom(Mode, remoteSize, host.ClientSize);
         try
         {
@@ -497,6 +500,7 @@ internal sealed partial class RdpSurface : IConnection
         var bounds = fullScreen ?? new System.Drawing.Rectangle(topLeft.X, topLeft.Y, Px(cell.ActualWidth), Px(cell.ActualHeight));
         bool resized = host.Size != bounds.Size;
         if (host.Bounds != bounds) host.Bounds = bounds;
+        if (resized && DisplayConnected) FitClient();
         if (!host.Visible)
         {
             host.TopMost = (GetWindowLong(owner.Handle, -20) & 8) != 0; // Match the owner's WS_EX_TOPMOST band.

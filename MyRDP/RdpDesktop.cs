@@ -40,7 +40,11 @@ internal sealed partial class RdpSurface
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or FormatException or NotSupportedException) { }
-        using var bitmap = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppRgb);
+        // The fallback paints the entire host. Crop its margins so frame
+        // coordinates still match clicks relative to the ActiveX control.
+        var canvas = host.ClientSize;
+        if (canvas.Width < 2 || canvas.Height < 2 || (long)canvas.Width * canvas.Height > 36_000_000) return null;
+        using var bitmap = new Bitmap(canvas.Width, canvas.Height, PixelFormat.Format32bppRgb);
         var image = host.Visible ? PaintSurface(bitmap, size, true) : null;
         image ??= PaintSurface(bitmap, size, false);
         return image == null ? null : (image, size);
@@ -72,7 +76,9 @@ internal sealed partial class RdpSurface
             }
             finally { graphics.ReleaseHdc(dc); }
         }
-        using var scaled = new Bitmap(bitmap, size);
+        using var scaled = new Bitmap(size.Width, size.Height);
+        using (var graphics = Graphics.FromImage(scaled))
+            graphics.DrawImage(bitmap, new Rectangle(Point.Empty, size), Client.Bounds, GraphicsUnit.Pixel);
         // A hidden or accelerated control may decline to paint. Keep the last
         // preview instead of replacing it with an empty frame.
         var first = scaled.GetPixel(0, 0);

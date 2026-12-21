@@ -93,6 +93,19 @@ internal readonly record struct DesktopSize(int Width, int Height, int Scale)
     public uint Millimeters(int pixels) => (uint)Math.Round(pixels * 25.4 * 100 / (96 * Scale));
     public uint DeviceScale => Scale >= 180 ? 180u : Scale >= 140 ? 140u : 100u;
 
+    // SmartSizing shrinks each axis independently. Give it a centered control
+    // with the guest's aspect ratio so the picture and input area stay aligned.
+    internal static Padding FitPadding(DesktopMode mode, System.Drawing.Size remote, System.Drawing.Size viewport)
+    {
+        if (mode == DesktopMode.Native || remote.Width <= 0 || remote.Height <= 0 ||
+            viewport.Width <= 0 || viewport.Height <= 0) return Padding.Empty;
+        double scale = Math.Min((double)viewport.Width / remote.Width, (double)viewport.Height / remote.Height);
+        if (scale >= 1) return Padding.Empty;
+        int x = viewport.Width - Math.Max(1, (int)Math.Round(remote.Width * scale));
+        int y = viewport.Height - Math.Max(1, (int)Math.Round(remote.Height * scale));
+        return new(x / 2, y / 2, x - x / 2, y - y / 2);
+    }
+
     // SmartSizing shrinks a large picture. Enlarge a smaller one with the
     // control's own zoom so mouse coordinates still match the remote pixels.
     internal static uint FitZoom(DesktopMode mode, System.Drawing.Size remote, System.Drawing.Size viewport)

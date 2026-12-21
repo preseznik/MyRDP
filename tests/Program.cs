@@ -522,6 +522,15 @@ try
           DesktopSize.Fixed(DesktopMode.Resize) == null && DesktopSize.Fixed(DesktopMode.Fit) == null &&
           DesktopSize.Fixed(DesktopMode.Native) == null, "Fixed modes use standard 16:9 sizes independent of window DPI");
     Check(DesktopSize.FromPixels(1743, 921, 1.5) == new DesktopSize(1742, 921, 150), "Even RDP width and monitor scale");
+    Check(DesktopSize.FitPadding(DesktopMode.Fit, new(1280, 720), new(1024, 850)) == new Padding(0, 137, 0, 137) &&
+          DesktopSize.FitPadding(DesktopMode.Fixed720, new(1280, 720), new(1100, 680)) == new Padding(0, 30, 0, 31) &&
+          DesktopSize.FitPadding(DesktopMode.Resize, new(1600, 1200), new(1280, 720)) == new Padding(160, 0, 160, 0),
+          "Center downscaled RDP pictures without stretching either axis");
+    Check(DesktopSize.FitPadding(DesktopMode.Native, new(1280, 720), new(1024, 850)) == Padding.Empty &&
+          DesktopSize.FitPadding(DesktopMode.Fit, new(1280, 720), new(1024, 576)) == Padding.Empty &&
+          DesktopSize.FitPadding(DesktopMode.Fit, new(1280, 720), new(1767, 1225)) == Padding.Empty &&
+          DesktopSize.FitPadding(DesktopMode.Resize, default, new(1024, 850)) == Padding.Empty,
+          "Keep the full control for actual pixels, matching proportions, enlargement and unknown guest sizes");
     Check(DesktopSize.FitZoom(DesktopMode.Resize, new(1280, 720), new(2560, 1440)) == 200 &&
           DesktopSize.FitZoom(DesktopMode.Fit, new(1024, 768), new(1920, 1080)) == 140 &&
           DesktopSize.FitZoom(DesktopMode.Fixed720, new(1280, 720), new(1600, 1200)) == 125,
