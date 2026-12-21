@@ -76,6 +76,17 @@ If Windows refuses saved credentials for an RDP server, select **Edit connection
 - The certificate choice is managed by Windows and can be subject to policy. It is separate from Windows Hello and sharing permissions. Saved connections through RD Gateway still require successful server authentication.
 - **Check certificate** in Details or a failed direct RDP tab is optional. It shows the name, dates, SHA-256 fingerprint and local chain issues without sending credentials or starting a new sign-in. **Report** shows the disconnect codes if a connection still ends with RDP 263.
 
+## WinRM tools for RDP
+
+Select **WinRM tools** in Details, right-click a saved direct RDP connection, or use the button on a failed or disconnected RDP tab. The server must already allow PowerShell remoting. These actions run independently of RDP and never use the saved RDP password.
+
+Use the domain name for Kerberos on port 5985 or **Use trusted HTTPS** for port 5986. The name must resolve to one private IPv4 address. For an IP-based profile you can enter a matching DNS name or choose **Use** followed by the profile’s DNS name. Using an IP directly requires trusted HTTPS and explicit credentials. See [WinRM authentication](https://learn.microsoft.com/en-us/powershell/scripting/security/remoting/winrm-security).
+
+- **Open PowerShell** opens a separate Windows PowerShell window using your Windows account or a one-time credential prompt. Close the window to end that session.
+- **Set up console** installs or updates Companion and pairs the unlocked desktop. The saved RDP profile stays intact. Quick connect creates a separate Console only profile after successful setup. See [Pair without RDP](#pair-without-rdp) for account requirements.
+- **Windows Update** lists recommended software updates using the server’s [Windows Update provider](https://github.com/microsoft/MSLab/blob/master/Scenarios/Windows%20Update/readme.md). Review the list and type **INSTALL** to install it, or press Enter to cancel. MyRDP does not request a restart during installation.
+- **Restart computer** requires typing the displayed target name or IP. A restart disconnects users on that computer. Updates and restarts require administrative rights.
+
 ## RDP keyboard and display
 
 - Click the desktop or select **Focus desktop** to use remote shortcuts. **Win** requests the remote Start menu directly. MyRDP routes both Windows keys to the focused, signed-in desktop. Use Ctrl+Alt+End for the remote Windows security screen.
@@ -116,7 +127,7 @@ Companion shares an unlocked Windows desktop on a private IPv4 LAN. A highlighte
 3. Use your Windows account or expand the account section for one-time credentials. The account must own the unlocked physical desktop and have access to the Windows PowerShell WinRM endpoint and Task Scheduler. MyRDP does not save the WinRM password, configure remoting, change TrustedHosts or open firewall ports.
 4. Choose **Allow control, clipboard and file transfers** if needed, then **Save**. Setup transfers the bundled Companion, checks its SHA-256 hash and runs a temporary, limited interactive task for the console user. Companion installs or upgrades in `%LOCALAPPDATA%\Programs\MyRDP\Companion`, starts on the taskbar and exchanges certificate fingerprints. The viewer grant is saved only after the listener starts. Choose **Connect console**.
 
-An idle installed copy can restart during setup. Close active shares, elevated copies and standalone copies before updating. Setup preserves the existing sign-in preference, refuses downgrades and stops for a changed host or different paired viewer. To replace a viewer, use a manual code. A locked PC or sign-in screen requires an unlocked desktop first. WinRM runs only when you select setup or update. Startup and reconnect use the paired console directly with no RDP fallback.
+An idle installed copy can restart during setup. Close active shares, elevated copies and standalone copies before updating. Setup preserves the existing sign-in preference, refuses downgrades and stops for a changed host or different paired viewer. To replace a viewer, use a manual code. A locked PC or sign-in screen requires an unlocked desktop first. Startup and reconnect use the paired console directly with no WinRM or RDP fallback.
 
 **Manual pairing**
 

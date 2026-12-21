@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             var choice = await Ask("Pair console", new StackPanel { Spacing = 12, Children = {
                 Label(saved.Name + "  ·  " + saved.Address, 17),
                 Label("Choose Console only to set up Companion with WinRM or pair with a code. This changes the saved profile and never opens RDP."),
-                Label("To keep both options, open RDP and choose Tools → Pair console.", 13)
+                Label("To keep both options, choose WinRM tools → Set up console from Details, or Tools → Pair console in an RDP session.", 13)
             } }, "Console only", "Open RDP");
             if (choice == ContentDialogResult.Primary) await Editor(saved, false, consoleOnly: true);
             else if (choice == ContentDialogResult.Secondary) await Connect(saved, true);

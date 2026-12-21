@@ -21,6 +21,7 @@
   <ItemGroup>
     <Content Include="MyRDP.ico" CopyToOutputDirectory="PreserveNewest"/>
     <EmbeddedResource Include="ConsoleSetup.ps1" LogicalName="ConsoleSetup.ps1"/>
+    <EmbeddedResource Include="WinRmTools.ps1" LogicalName="WinRmTools.ps1"/>
     <EmbeddedResource Include="../installer/release-keys.txt" LogicalName="ReleaseKeys"/>
     <Compile Remove="Smoke*.cs" Condition="'$(SmokeTests)' != 'true'"/>
     <Content Include="Terminal\index.html;Terminal\console.js" CopyToOutputDirectory="PreserveNewest"/>

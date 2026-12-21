@@ -121,6 +121,7 @@
                                 <Button x:Name="LanButton" Content="LAN desktop" HorizontalAlignment="Stretch" Click="JoinSharedDesktop"/>
                                 <Button x:Name="OnceButton" Content="Sign in once" HorizontalAlignment="Stretch" Click="SignInOnce"/>
                                 <Button x:Name="CertificateButton" Content="Check certificate" HorizontalAlignment="Stretch" Click="InspectSelected"/>
+                                <Button x:Name="WinRmButton" Content="WinRM tools" HorizontalAlignment="Stretch" Click="WinRmSelected"/>
                                 <Button x:Name="CredentialButton" Content="Save password" HorizontalAlignment="Stretch" Click="Credential"/>
                                 <Button x:Name="BrowseButton" Content="Browse vault" HorizontalAlignment="Stretch" Click="BrowseForConnection"/>
                                 <CheckBox x:Name="StartupCheck" Click="ToggleStartup" HorizontalAlignment="Stretch"

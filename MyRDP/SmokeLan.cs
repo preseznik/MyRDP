@@ -12,6 +12,7 @@ namespace MyRDP;
 public sealed partial class MainWindow
 {
     private IPEndPoint? smokeConsole;
+    private System.Diagnostics.ProcessStartInfo? smokeWinRmTool;
     private async Task<LanPeer> SmokeWinRm(WinRmSetup setup, Server profile, string? expected)
     {
         if (!App.Smoke || !setup.Https) throw new InvalidOperationException("Missing WinRM fixture.");
@@ -59,7 +60,7 @@ public sealed partial class MainWindow
             !File.ReadAllText(libraryFile).Contains(invite.Code), "Console-only editor redeems a code over pinned TLS without RDP or saving the code");
         check(ConnectButton.Content.ToString() == "Connect console" && LanButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
             CertificateButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed && CredentialButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
-            BrowseButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed,
+            BrowseButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed && WinRmButton.Visibility == Microsoft.UI.Xaml.Visibility.Collapsed,
             "Console only hides all RDP and vault actions");
         StartupCheck.IsChecked = true;
         ToggleStartup(StartupCheck, new Microsoft.UI.Xaml.RoutedEventArgs());
@@ -172,7 +173,62 @@ public sealed partial class MainWindow
             secret.Password.Length == 0 && WorkspacePreferences.Load(preferencesFile).StartupProfile == null,
             "WinRM failure leaves an unpaired console with no RDP startup, sessions or saved password");
         Save(Selected!, remove: true);
+        await SmokeWinRmTools(check);
         Populate(sample.Id);
+    }
+
+    private async Task SmokeWinRmTools(Action<bool, string> check)
+    {
+        var saved = new Server { Name = "office.invalid", Host = "192.168.1.25", User = @"OFFICE\viewer" };
+        Save(saved);
+        preferences.SetStartup(saved);
+        SavePreferences();
+        await Task.Delay(200);
+        await ChooseMenu(Rows.Items.OfType<ListViewItem>().Single(i => ReferenceEquals(i.Tag, saved)), "WinRM tools");
+        StackPanel Content() => (StackPanel)((StackPanel)((ScrollViewer)currentDialog!.Content).Content).Children[0];
+        RadioButtons Actions() => Content().Children.OfType<RadioButtons>().Single();
+        StackPanel Fields() => Content().Children.OfType<StackPanel>().Single();
+        check(currentDialog?.DefaultButton == ContentDialogButton.Close && Actions().SelectedIndex == 0 &&
+            Fields().Children.OfType<CheckBox>().Last() is { IsChecked: true, IsEnabled: false },
+            "Direct RDP menu offers WinRM with an explicit account and trusted HTTPS for an IP");
+        await Capture("winrm-tools", currentDialog);
+        Invoke(FindButton(currentDialog!, "Use " + saved.Name)!);
+        await Task.Delay(200);
+        check(Fields().Children.OfType<TextBox>().Single().Text == saved.Name &&
+            Fields().Children.OfType<CheckBox>().First() is { IsChecked: false, IsEnabled: true },
+            "Selecting the saved DNS name offers Kerberos");
+        currentDialog!.Hide();
+        await Task.Delay(300);
+        check(smokeWinRmTool == null && PairedConsole(saved) == null, "Cancelling WinRM tools does not launch a process or pair");
+        foreach (var action in new[] { WinRmAction.PowerShell, WinRmAction.Updates, WinRmAction.Restart })
+        {
+            var open = WinRmTools(saved);
+            await Task.Delay(300);
+            Actions().SelectedIndex = (int)action;
+            Invoke(FindButton(currentDialog!, "Continue")!);
+            await open.WaitAsync(TimeSpan.FromSeconds(4));
+            check(smokeWinRmTool?.Environment["MYRDP_ACTION"] == action.ToString() &&
+                smokeWinRmTool.Environment["MYRDP_HOST"] == saved.Host && smokeWinRmTool.Environment["MYRDP_PROMPT"] == "1",
+                "WinRM routes " + action + " to the selected RDP computer");
+        }
+        smokeWinRmTool = null;
+        var setup = WinRmTools(saved);
+        await Task.Delay(300);
+        Actions().SelectedIndex = (int)WinRmAction.Console;
+        var account = (StackPanel)Fields().Children.OfType<Expander>().Single().Content;
+        account.Children.OfType<TextBox>().Single().Text = saved.User;
+        var secret = account.Children.OfType<PasswordBox>().Single();
+        secret.Password = "fixture-only";
+        Invoke(FindButton(currentDialog!, "Continue")!);
+        for (int i = 0; i < 80 && currentDialog?.Title.ToString() != "Console paired"; i++) await Task.Delay(50);
+        check(currentDialog?.Title.ToString() == "Console paired" && PairedConsole(saved) is { ViewOnly: true },
+            "WinRM pairs a view-only console with the existing RDP profile");
+        currentDialog!.Hide();
+        await setup.WaitAsync(TimeSpan.FromSeconds(4));
+        check(Selected == saved && Library.Read(libraryFile).Servers.Contains(saved) &&
+            WorkspacePreferences.Load(preferencesFile).OpensAtStartup(saved) && secret.Password == "" && sessions.Count == 0,
+            "Closing setup clears the password and preserves RDP and startup without connecting");
+        Save(saved, remove: true);
     }
 
     // Private desktop fixture. Only generated frames and disposable identities.

@@ -283,7 +283,7 @@ public sealed partial class MainWindow : Window
         LanButton.Visibility = VisibilityFor(!active && s.Protocol == Protocol.RDP && s.Gateway.Length == 0);
         LanButton.Content = consolePrimary ? "Connect with RDP" : paired != null ? "Connect console" : "Pair console";
         HighlightConnection(paired != null && !consolePrimary);
-        CertificateButton.Visibility = VisibilityFor(!active && s.Protocol == Protocol.RDP && s.Gateway.Length == 0);
+        WinRmButton.Visibility = CertificateButton.Visibility = VisibilityFor(!active && s.Protocol == Protocol.RDP && s.Gateway.Length == 0);
         StartupCheck.Visibility = VisibilityFor(!active && (direct ? paired != null : saved is SavedSignIn.Hello or SavedSignIn.Pin));
         ToolTipService.SetToolTip(StartupCheck, direct ? "Open this console at startup. No RDP fallback." :
             "Choose one startup connection. Verification is still required.");

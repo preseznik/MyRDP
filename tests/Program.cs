@@ -752,6 +752,9 @@ try
     Reject<InvalidOperationException>(() => RdpCertificate.Inspect(sample with { Protocol = Protocol.SSH }, default)
         .GetAwaiter().GetResult(), "Certificate diagnostics limited to RDP");
     Check(Status.Rdp(123456, false).Message.Contains("123456"), "Unknown RDP codes remain visible");
+    var authFailure = Status.Rdp(14087, false, dropped);
+    Check(authFailure.Phase == Phase.Failed && authFailure.Message.Contains("Authentication failed") &&
+        !authFailure.CanWatch(pc) && !Status.CanRecover(authFailure.Code, 1), "RDP authentication failure stays visible without retry");
     Check(Status.Rdp(260,false).Message.Contains("Name") && Status.Rdp(264,false).Message.Contains("Timed out") &&
         Status.Rdp(2055,false).Message.Contains("Sign-in") && Status.Rdp(6919,false).Message.Contains("Identity") &&
         Status.Rdp(0,true).Message.Contains("gateway"), "RDP failure categories");

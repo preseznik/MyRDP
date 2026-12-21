@@ -7,9 +7,11 @@ using System.Text.Json;
 
 namespace MyRDP;
 
+internal enum WinRmAction { PowerShell, Console, Updates, Restart }
+
 internal sealed record WinRmSetup(string Host, bool Https, bool Control)
 {
-    internal static WinRmSetup Create(string target, bool https, bool control, string user, string password)
+    internal static WinRmSetup Create(string target, bool https, bool control, string user, string password, bool prompt = false)
     {
         if (target.Contains(':')) throw new FormatException("Enter a Windows computer name or private IPv4 address without a port.");
         var host = Server.Parse(target, https ? 5986 : 5985).Host;
@@ -17,11 +19,21 @@ internal sealed record WinRmSetup(string Host, bool Https, bool Control)
         {
             if (!ShareTrust.Private(ip) || host != ip.ToString()) throw new FormatException("Use a private LAN IPv4 address.");
             if (!https) throw new FormatException("Use a computer name for Kerberos or choose HTTPS for an IP address.");
-            if (user.Length == 0) throw new FormatException("For an IP address, enter the console owner’s Windows account and password.");
+            if (user.Length == 0 && !prompt) throw new FormatException("An IP address requires explicit Windows credentials.");
         }
         if (user.Any(char.IsControl) || (user.Length == 0) != (password.Length == 0))
             throw new FormatException("Enter both Windows username and password or leave both blank for your Windows account.");
         return new(host, https, control);
+    }
+
+    // Allow a Kerberos name for an IP-based RDP entry only when it points back to that PC.
+    internal void CheckTarget(Server server, string address)
+    {
+        if (server is not { Protocol: Protocol.RDP, Gateway.Length: 0 } ||
+            !IPAddress.TryParse(address, out var ip) || !ShareTrust.Private(ip) ||
+            (IPAddress.TryParse(server.Host, out _) ? address != server.Host : Host != server.Host) ||
+            (IPAddress.TryParse(Host, out _) && Host != address))
+            throw new InvalidOperationException("The WinRM host must match this direct RDP connection.");
     }
 
     internal async Task<string> Resolve()
@@ -60,19 +72,45 @@ internal sealed record WinRmSetup(string Host, bool Https, bool Control)
         throw new InvalidOperationException(reason + " You can also pair manually with a code.");
     }
 
-    internal static ProcessStartInfo PowerShell()
+    internal static ProcessStartInfo PowerShell(WinRmAction action = WinRmAction.Console)
     {
-        using var script = new StreamReader(typeof(WinRmSetup).Assembly.GetManifestResourceStream("ConsoleSetup.ps1")!);
+        bool setup = action == WinRmAction.Console;
+        using var script = new StreamReader(typeof(WinRmSetup).Assembly.GetManifestResourceStream(
+            setup ? "ConsoleSetup.ps1" : "WinRmTools.ps1")!);
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false),
+            UseShellExecute = false, CreateNoWindow = setup, RedirectStandardInput = setup,
+            RedirectStandardOutput = setup, RedirectStandardError = setup,
             WorkingDirectory = Environment.SystemDirectory,
-            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", script.ReadToEnd() }
+            ArgumentList = { "-NoProfile" }
         };
+        if (setup)
+        {
+            start.StandardInputEncoding = new UTF8Encoding(false);
+            start.ArgumentList.Add("-NonInteractive");
+        }
+        if (action == WinRmAction.PowerShell) start.ArgumentList.Add("-NoExit");
+        start.ArgumentList.Add("-Command");
+        start.ArgumentList.Add(script.ReadToEnd());
         // A caller hosted in PowerShell 7 can otherwise redirect Windows
         // PowerShell 5.1 to incompatible modules (including SecureString).
         start.Environment["PSModulePath"] = Path.Combine(Path.GetDirectoryName(start.FileName)!, "Modules");
+        start.Environment.Remove("MYRDP_AGENT_KEY");
+        return start;
+    }
+
+    internal ProcessStartInfo Tool(WinRmAction action, Server server, string address, bool prompt)
+    {
+        if (action == WinRmAction.Console || !Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
+        CheckTarget(server, address);
+        if (IPAddress.TryParse(Host, out _) && (!Https || !prompt))
+            throw new InvalidOperationException("An IP address requires trusted HTTPS and explicit Windows credentials.");
+        var start = PowerShell(action);
+        start.Environment["MYRDP_ACTION"] = action.ToString();
+        start.Environment["MYRDP_HOST"] = Host;
+        start.Environment["MYRDP_ADDRESS"] = address;
+        start.Environment["MYRDP_HTTPS"] = Https ? "1" : "0";
+        start.Environment["MYRDP_PROMPT"] = prompt ? "1" : "0";
         return start;
     }
 

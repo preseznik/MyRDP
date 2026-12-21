@@ -406,6 +406,12 @@ public sealed partial class MainWindow
                         prompt.HorizontalAlignment = HorizontalAlignment.Center;
                         result.Children.Add(prompt);
                     }
+                    if (server is { Protocol: Protocol.RDP, Gateway.Length: 0 })
+                    {
+                        var tools = ActionButton("WinRM tools", async (_, _) => await Guard(() => WinRmTools(server, live)));
+                        tools.HorizontalAlignment = HorizontalAlignment.Center;
+                        result.Children.Add(tools);
+                    }
                     if (status.CanWatch(server)) _ = Guard(() => WatchRestart(live, result, retry));
                     else result.Children.Add(retry);
                     if (consoleOnly)

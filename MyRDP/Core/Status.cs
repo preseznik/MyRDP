@@ -32,6 +32,7 @@ internal record Status(Phase Phase, string Message, int Code = 0, RdpDetails? De
             1 or 2 or 3 when details?.Extended == 26 => "The remote PC is restarting.",
             1 or 2 or 3 => "Disconnected",
             263 => "RDP 263 · Secure sign-in stopped. Check the server address and certificate.",
+            14087 => "RDP 14087 · Authentication failed. Check CredSSP compatibility and sign-in policies.",
             260 or 1288 or 1540 or 520 => "Name not found. Check the address and VPN.",
             264 or 1796 => "Timed out. Check network access.",
             1798 or 6919 or 1542 or 1030 => "Identity check failed. Verify the certificate and hostname.",

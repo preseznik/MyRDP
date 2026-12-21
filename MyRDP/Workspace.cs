@@ -197,6 +197,7 @@ public sealed partial class MainWindow
         if (item.Tag is Server { Protocol: Protocol.RDP, Gateway.Length: 0 } server)
         {
             Command(LanButton, JoinSharedDesktop);
+            Command(WinRmButton, WinRmSelected);
             var console = new MenuFlyoutItem { Text = "View existing desktop" };
             console.Click += async (_, _) =>
             {

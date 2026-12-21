@@ -79,5 +79,58 @@ internal static class WinRmTests
             bool passed = process.ExitCode == 0 && result == expected && clean;
             check(passed, "WinRM script fixture " + scenario + (passed ? "" : $" failed exit {process.ExitCode}, clean {clean}, {result} {await error}"));
         }
+
+        var rdp = new Server { Host = address, Name = "office.invalid" };
+        var dns = WinRmSetup.Create(rdp.Name, false, false, "", "");
+        foreach (var target in new[] { profile, rdp with { Gateway = "gateway.invalid" }, rdp with { Host = "192.168.1.26" },
+            rdp with { Host = "other.invalid" } })
+        {
+            try { dns.Tool(WinRmAction.Updates, target, address, false); throw new Exception("Unrelated target accepted"); }
+            catch (InvalidOperationException) { check(true, "WinRM tools reject a different computer, gateway or protocol"); }
+        }
+        foreach (var (scenario, action, events, errorExpected) in new[] {
+            ("kerberos", WinRmAction.PowerShell, "#enter", false),
+            ("https", WinRmAction.PowerShell, "#enter", false),
+            ("cancel", WinRmAction.PowerShell, "", true),
+            ("mismatch", WinRmAction.Restart, "#close", true),
+            ("wrong", WinRmAction.Restart, "#confirm #close", false),
+            ("restart", WinRmAction.Restart, "#confirm #restart #close", false),
+            ("none", WinRmAction.Updates, "#ScanForUpdates #close", false),
+            ("decline", WinRmAction.Updates, "#ScanForUpdates #review #close", false),
+            ("download", WinRmAction.Updates, "#ScanForUpdates #review #DownloadUpdates #close", true),
+            ("2016", WinRmAction.Updates, "#ScanForUpdates #review #DownloadUpdates #InstallUpdates #close", false),
+            ("modern", WinRmAction.Updates, "#ScanForUpdates #review #InstallUpdates #close", false)
+        })
+        {
+            bool https = scenario is "https" or "cancel";
+            var start = (https ? setup : dns).Tool(action, rdp, address, https);
+            string script = start.ArgumentList[^1];
+            if (start.CreateNoWindow || start.RedirectStandardInput || start.UseShellExecute ||
+                start.ArgumentList.Contains("-NoExit") != (action == WinRmAction.PowerShell) ||
+                script.Contains(address) || script.Contains(rdp.Name) || script.Contains("TrustedHosts") ||
+                script.Contains("Skip") || start.Environment.ContainsKey("MYRDP_AGENT_KEY")) throw new Exception("Unsafe WinRM launch");
+            script = script.Replace("New-PSSession @options", "Open-Fixture @options")
+                .Replace("Enter-PSSession", "Enter-Fixture").Replace("Remove-PSSession", "Close-Fixture")
+                .Replace("Get-Credential", "Prompt-Fixture").Replace("Read-Host", "Read-Fixture")
+                .Replace("Get-NetIPAddress", "Get-FixtureAddress").Replace("Invoke-Command", "Invoke-Fixture")
+                .Replace("Get-CimClass", "Get-FixtureClass").Replace("New-CimInstance", "New-FixtureInstance")
+                .Replace("Invoke-CimMethod", "Invoke-FixtureMethod").Replace("Restart-Computer", "Restart-Fixture");
+            if (script.Contains("New-PSSession ") || script.Contains("Invoke-Command") ||
+                script.Contains("Restart-Computer") || script.Contains("Invoke-CimMethod")) throw new Exception("Live boundary in WinRM tools fixture");
+            start.ArgumentList[^1] = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "WinRmToolsFixture.ps1")) + "\n" + script;
+            start.ArgumentList.Remove("-NoExit");
+            start.ArgumentList.Insert(1, "-NonInteractive");
+            start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = true;
+            start.Environment["CASE"] = scenario;
+            using var process = Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            string result = (await output).ReplaceLineEndings("\n");
+            string actual = string.Join(" ", result.Split('\n').Where(line => line.StartsWith('#')));
+            bool passed = process.ExitCode == (errorExpected ? 1 : 0) && actual == events &&
+                (!events.Contains("#review") || result.Contains("Fixture KB1") && result.Contains("Fixture KB2"));
+            check(passed, "WinRM tools " + scenario + (passed ? "" : $" failed exit {process.ExitCode}, {result} {await error}"));
+        }
     }
 }

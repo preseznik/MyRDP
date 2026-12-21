@@ -595,6 +595,13 @@ public sealed partial class MainWindow
             Check(Rows.Items.Count == 2, "Favorites");
             Folders.SelectedIndex = 0;
             var loopback = new Server { Host = "127.0.0.1", Name = "Local test", Port = 1 };
+            var controls = NativeLibrary.Load("comctl32.dll");
+            try
+            {
+                Check(NativeLibrary.TryGetExport(controls, "TaskDialogIndirect", out _),
+                    "RDP authentication dialogs can resolve TaskDialogIndirect in the running client");
+            }
+            finally { NativeLibrary.Free(controls); }
             for (int i = 0; i < 4; i++)
             {
                 bool viaGateway = i == 2;
@@ -797,7 +804,8 @@ public sealed partial class MainWindow
                 Check(!host.Visible && otherRdp.Client.Parent!.Visible && !Equals(desktop.Tab.Header, other.Tab.Header) &&
                     !probe.Client.AdvancedSettings9.RedirectClipboard && otherRdp.Client.AdvancedSettings9.RedirectClipboard,
                     "Separate RDP hosts, same-name tabs and clipboard settings");
-                new AxMSTSCLib.AxMsRdpClient10NotSafeForScriptingEventMulticaster(otherRdp.Client).OnLoginComplete();
+                var otherEvents = new AxMSTSCLib.AxMsRdpClient10NotSafeForScriptingEventMulticaster(otherRdp.Client);
+                otherEvents.OnLoginComplete();
                 await Task.Delay(150);
                 // Two local, unauthenticated ActiveX hosts. Only the test markers are painted.
                 using (var marker = new System.Windows.Forms.Panel {
@@ -946,6 +954,19 @@ public sealed partial class MainWindow
                 await Task.Delay(300);
                 Check(currentDialog == null && !other.Stop.IsCancellationRequested && otherRdp.Tools?.Enabled == false,
                     "Cancelling setup leaves companion access off");
+                otherEvents.OnDisconnected(14087);
+                for (int i = 0; i < 50 && other.Surface != null; i++) await Task.Delay(50);
+                Check(other.Surface == null && other.State.Code == 14087 && sessions.Count == 2 &&
+                    desktop.State.Phase == Phase.Connected && desktop.Surface == probe && !host.IsDisposed,
+                    "RDP authentication failure releases only the failed desktop and keeps both tabs open");
+                await Task.Delay(200);
+                await Capture("auth-failure");
+                Invoke(FindButton(other.Cell, "WinRM tools")!);
+                await Task.Delay(350);
+                Check(currentDialog?.Title.ToString() == "WinRM tools" && desktop.Surface == probe && sessions.Count == 2,
+                    "WinRM tools opens from the failed tab without disturbing the other desktop");
+                currentDialog!.Hide();
+                await Task.Delay(300);
                 CloseSession(other.Tab);
                 var before = Environment.GetLogicalDrives();
                 await OpenSession(loopback with { Port = ((System.Net.IPEndPoint)second.LocalEndpoint).Port }, null, setupTools: true);
