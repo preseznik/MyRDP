@@ -47,11 +47,13 @@ internal static class ToolPromptTests
             var addresses = new ComboBox { Dock = DockStyle.Top, Items = { "192.168.1.25" } };
             using var dialog = new ConsolePairDialog(admin, true, addresses);
             dialog.Show();
-            var note = dialog.Controls.OfType<Label>().Single();
-            if (dialog.Controls.OfType<CheckBox>().Single().Checked || dialog.Controls.OfType<TextBox>().Single().Visible ||
+            var labels = dialog.Controls.OfType<Label>();
+            var note = labels.Single(label => label.Visible);
+            var code = labels.Single(label => !label.Visible);
+            if (dialog.Controls.OfType<CheckBox>().Single().Checked || code.Text.Length != 0 ||
                 dialog.CancelButton is not Button { Text: "Cancel" } || note.Text.Contains("Administrator privileges") != admin ||
                 !note.Text.Contains("replaces") || note.GetPreferredSize(new Size(note.Width, 0)).Height > note.Height)
-                throw new Exception("Console pairing must default to view only and show the replacement and privilege warnings.");
+                throw new Exception("Console pairing must open view-only without a code and show the replacement and privilege warnings.");
             dialog.CancelButton.PerformClick();
         }
         Console.WriteLine("PASS Console pairing opens in view-only mode without creating a code");
