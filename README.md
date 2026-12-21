@@ -91,7 +91,7 @@ Use the domain name for Kerberos on port 5985 or **Use trusted HTTPS** for port 
 
 - Click the desktop or select **Focus desktop** to use remote shortcuts. **Win** requests the remote Start menu directly. MyRDP routes both Windows keys to the focused, signed-in desktop. Use Ctrl+Alt+End for the remote Windows security screen.
 - Press **Ctrl+left Alt** together and release both without pressing a third key to return to the local workspace. This also leaves full screen. Full screen requires a foreground RDP desktop with working keyboard capture and release. Right Alt remains available for AltGr. Ctrl+Alt+Left is an alternate release shortcut. Press Enter on **Focus desktop** to return to the session.
-- **Display** defaults to requesting a new remote resolution after resizing stops. Choose **Fit** to keep the current resolution and scale the image or **Actual pixels** for 1:1. Select **Full screen** to use a specific monitor. The workspace stays in place when you return.
+- **Display** requests a new remote resolution after resizing stops. If the server keeps its own resolution, MyRDP scales the picture to fit the window or full screen, preserving its proportions. Choose **Fit** to always scale locally or **Actual pixels** for 1:1. **Full screen** lets you choose a monitor. **Report** shows the remote resolution, viewer size and scaling mode.
 - After sign-in, the Windows control can attempt to recover an interrupted network connection up to three times. Use **Cancel** to close the session. Identity and sign-in failures require manual action.
 
 ## Waiting for a PC to restart

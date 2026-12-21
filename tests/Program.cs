@@ -522,6 +522,15 @@ try
           DesktopSize.Fixed(DesktopMode.Resize) == null && DesktopSize.Fixed(DesktopMode.Fit) == null &&
           DesktopSize.Fixed(DesktopMode.Native) == null, "Fixed modes use standard 16:9 sizes independent of window DPI");
     Check(DesktopSize.FromPixels(1743, 921, 1.5) == new DesktopSize(1742, 921, 150), "Even RDP width and monitor scale");
+    Check(DesktopSize.FitZoom(DesktopMode.Resize, new(1280, 720), new(2560, 1440)) == 200 &&
+          DesktopSize.FitZoom(DesktopMode.Fit, new(1024, 768), new(1920, 1080)) == 140 &&
+          DesktopSize.FitZoom(DesktopMode.Fixed720, new(1280, 720), new(1600, 1200)) == 125,
+          "Enlarge fixed RDP pictures within both viewport dimensions without cropping");
+    Check(DesktopSize.FitZoom(DesktopMode.Native, new(800, 600), new(2560, 1440)) == 100 &&
+          DesktopSize.FitZoom(DesktopMode.Resize, new(1920, 1080), new(1600, 1200)) == 100 &&
+          DesktopSize.FitZoom(DesktopMode.Resize, default, new(1600, 1200)) == 100 &&
+          DesktopSize.FitZoom(DesktopMode.Resize, new(800, 600), new(7680, 4320)) == 500,
+          "Keep actual pixels, smart downscaling and bounded zoom for unusual RDP sizes");
     Check(DesktopSize.FromPixels(0, 0, 0.5) == new DesktopSize(800, 600, 100) &&
           DesktopSize.FromPixels(9999, 9000, 6) == new DesktopSize(8192, 8192, 500), "Bound remote display settings");
     Check(Status.CanRecover(2308, 1) && Status.CanRecover(1028, 3) && !Status.CanRecover(1028, 4), "Bounded transport recovery");

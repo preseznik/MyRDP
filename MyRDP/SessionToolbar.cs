@@ -75,6 +75,7 @@ public sealed partial class MainWindow
                 };
                 if (name == "Sound") b.Visibility = VisibilityFor(lan is { AtConsole: true, Legacy: false });
                 if (name == "Paste") b.IsEnabled = live.State.Phase == Phase.Connected;
+                if (name == "Tools") b.Visibility = VisibilityFor(live.State.Phase == Phase.Connected);
                 if (name == "Gamepad") b.Visibility = VisibilityFor(lan is { CanControl: true });
                 if (name == "Clipboard & files") b.Visibility = VisibilityFor(lan is { AtConsole: true, CanControl: true });
                 if (name == "Gamepad" && lan?.Gamepad == true || name == "Sound" && lan?.Sound == true ||

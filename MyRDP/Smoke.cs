@@ -665,15 +665,37 @@ public sealed partial class MainWindow
                 Check(host.Visible, "RDP restored after dialog");
                 // Simulate control notifications only. There is no authenticated desktop on loopback.
                 var events = new AxMSTSCLib.AxMsRdpClient10NotSafeForScriptingEventMulticaster(probe.Client);
+                events.OnConnected();
+                await Task.Delay(150);
+                var sessionPanel = (Grid)desktop.Tab.Content;
+                var displayButton = FindButton(sessionPanel, "Display")!;
+                Check(probe.DisplayConnected && !probe.AgentReady &&
+                    ((StackPanel)displayButton.Parent).Visibility == Visibility.Visible &&
+                    FindButton(sessionPanel, "Full screen") != null && FindButton(sessionPanel, "Tools")?.Visibility == Visibility.Collapsed,
+                    "RDP exposes display controls before Windows logon without granting Tools or agent access");
+                var original = host.ClientSize;
+                events.OnRemoteDesktopSizeChange(640, 360);
+                await Task.Delay(850);
+                Check(probe.DisplaySummary.Contains("Remote 640 × 360") && probe.Client.AdvancedSettings9.SmartSizing &&
+                    probe.Mode == DesktopMode.Resize, "Track the guest size and defer zoom until ActiveX connects");
+                probe.SetMode(DesktopMode.Native);
+                Check(probe.DisplaySummary.Contains("Actual pixels") && !probe.Client.AdvancedSettings9.SmartSizing,
+                    "Actual pixels keeps local scaling off");
+                probe.SetMode(DesktopMode.Fit);
+                events.OnRemoteDesktopSizeChange(original.Width, original.Height);
+                await Task.Delay(150);
+                Check(probe.Client.AdvancedSettings9.SmartSizing && probe.DisplaySummary.Contains("Smart sizing"),
+                    "Guest resolution change keeps the fitted view");
+                probe.SetMode(DesktopMode.Resize);
                 events.OnLoginComplete();
                 await Task.Delay(150);
-                Check(desktop.State.Phase == Phase.Connected, "Simulated RDP login updates session actions");
+                Check(desktop.State.Phase == Phase.Connected && probe.AgentReady,
+                    "Simulated RDP login updates session actions");
                 // Configure a nonexistent fixture in the isolated smoke profile. No companion is running.
                 Atomic.Write(ToolPath, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, ToolFile>
                 {
                     ["CVEbula"] = new(Path.Combine(App.Folder, "inert.exe"), new string('A', 64))
                 }));
-                var sessionPanel = (Grid)desktop.Tab.Content;
                 events.OnNetworkStatusChanged(3, 5000, 20);
                 Check(desktop.Quality.Text == "Link 3/4", "RDP network status uses the ActiveX event");
                 Invoke(FindButton(sessionPanel, "Collapse toolbar")!);

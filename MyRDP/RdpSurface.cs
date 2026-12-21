@@ -35,8 +35,15 @@ internal sealed partial class RdpSurface : IConnection
     private readonly Action<Status> report;
     private Grid? cell;
     private bool visible, disposed, signedIn, reconnecting;
+    internal bool DisplayConnected { get; private set; }
     private readonly DispatcherTimer resize = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private DesktopSize? requestedSize;
+    private System.Drawing.Size remoteSize;
+    private uint zoom = 100;
+    private bool zoomUnavailable;
+    internal string DisplaySummary => $"Remote {remoteSize.Width} × {remoteSize.Height} · View {host.ClientSize.Width} × {host.ClientSize.Height}" +
+        (zoomUnavailable ? " · Local zoom unavailable" : zoom > 100 ? $" · Zoom {zoom}%" :
+            Mode == DesktopMode.Native ? " · Actual pixels" : " · Smart sizing");
     private System.Drawing.Rectangle? fullScreen;
     private Forms.Panel? fullScreenBar;
     public DesktopMode Mode { get; private set; } = DesktopMode.Resize;
@@ -68,10 +75,10 @@ internal sealed partial class RdpSurface : IConnection
         host.ReleaseFocus += ReturnToHost;
         host.FocusChanged += active =>
         {
-            if (active && visible && signedIn && !reconnecting && !disposed) windowsKey.Start();
+            if (active && CanDisplay) windowsKey.Start();
             else windowsKey.Stop();
             if (!disposed) KeyboardChanged?.Invoke(active);
-            if (active && signedIn && !windowsKey.Active)
+            if (active && CanDisplay && !windowsKey.Active)
                 KeyboardWarning?.Invoke("Use the Win button to send the Windows key.");
         };
         resize.Tick += (_, _) => ResizeDesktop();
@@ -89,7 +96,7 @@ internal sealed partial class RdpSurface : IConnection
         // Dispatch after the RDP control has received both modifier releases.
         window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (disposed || !signedIn || !visible || !host.Visible || !host.ContainsFocus) return;
+            if (!CanDisplay || !host.ContainsFocus) return;
             windowsKey.Stop();
             ExitFullScreen();
             ReleaseFocus?.Invoke();
@@ -98,7 +105,7 @@ internal sealed partial class RdpSurface : IConnection
 
     public void FocusDesktop()
     {
-        if (disposed || !visible || !host.Visible || !signedIn || reconnecting) return;
+        if (!CanDisplay) return;
         host.Activate();
         Client.Focus();
         host.ListenInForeground();
@@ -118,7 +125,7 @@ internal sealed partial class RdpSurface : IConnection
 
     private void SendShortcutKey(int key, bool up)
     {
-        if (disposed || !signedIn || reconnecting) return;
+        if (disposed || !DisplayConnected || reconnecting) return;
         try
         {
             int data = key == (int)Forms.Keys.Tab ? RemoteKeys.Data(Forms.Keys.Tab, up) : WindowsKeyData.Encode(key, up);
@@ -133,7 +140,7 @@ internal sealed partial class RdpSurface : IConnection
 
     public void ShowRemoteStart()
     {
-        if (!visible || !signedIn || disposed || reconnecting || !host.Visible) return;
+        if (!CanDisplay) return;
         FocusDesktop();
         try { Client.SendRemoteAction(RemoteSessionActionType.RemoteSessionActionStartScreen); }
         catch (Exception ex) when (ex is COMException or NotSupportedException or InvalidOperationException)
@@ -143,7 +150,7 @@ internal sealed partial class RdpSurface : IConnection
         }
     }
 
-    internal bool KeyboardEngaged => signedIn && !reconnecting && visible && host.Listening &&
+    internal bool KeyboardEngaged => CanDisplay && host.Listening &&
         Client.ContainsFocus && windowsKey.Foreground;
 
     public void EnterFullScreen(System.Drawing.Rectangle bounds)
@@ -283,22 +290,39 @@ internal sealed partial class RdpSurface : IConnection
             Tools = null;
         }
         int? logonError = null, fatalError = null;
-        void Ready()
+        void Ready(bool login)
         {
             if (disposed || token.IsCancellationRequested) return;
-            logonError = null;
-            signedIn = true;
-            reconnecting = false;
+            // Some RDP servers present a desktop without a Windows logon
+            // notification. Display and keyboard do not authorize Tools or MCP.
+            if (!login && (DisplayConnected || reconnecting)) return;
+            DisplayConnected = true;
+            if (login)
+            {
+                logonError = null;
+                signedIn = true;
+                reconnecting = false;
+            }
             if (visible && host.ContainsFocus)
             {
                 host.ListenInForeground();
                 if (host.Listening) windowsKey.Start();
             }
+            if (remoteSize.IsEmpty) remoteSize = new(Client.DesktopWidth, Client.DesktopHeight);
             requestedSize = null;
             ScheduleResize();
-            report(new(Phase.Connected, "Connected"));
+            report(login ? new(Phase.Connected, "Connected") : new(Phase.Connecting, "RDP connected · Ctrl+Alt returns the keyboard"));
         }
-        Client.OnLoginComplete += (_, _) => Ready();
+        Client.OnConnected += (_, _) => Ready(false);
+        Client.OnLoginComplete += (_, _) => Ready(true);
+        Client.OnRemoteDesktopSizeChange += (_, e) =>
+        {
+            if (disposed || token.IsCancellationRequested || e.width <= 0 || e.height <= 0 ||
+                remoteSize.Width == e.width && remoteSize.Height == e.height) return;
+            remoteSize = new(e.width, e.height);
+            // Avoid changing ActiveX properties inside its own notification.
+            window.DispatcherQueue.TryEnqueue(ApplyLocalScale);
+        };
         Client.OnAutoReconnecting += (_, e) =>
         {
             if (disposed || token.IsCancellationRequested || !signedIn || MovingToConsole?.Invoke() == true ||
@@ -310,6 +334,7 @@ internal sealed partial class RdpSurface : IConnection
             e.pArcContinueStatus = AutoReconnectContinueState.autoReconnectContinueAutomatic;
             windowsKey.Stop();
             reconnecting = true;
+            DisplayConnected = false;
             Tools?.Reset();
             ExitFullScreen();
             resize.Stop();
@@ -320,14 +345,14 @@ internal sealed partial class RdpSurface : IConnection
             if (reconnecting && !e.networkAvailable)
                 report(new(Phase.Reconnecting, $"Waiting for network · {e.attemptCount} of {Status.RetryLimit}"));
         };
-        Client.OnAutoReconnected += (_, _) => { if (reconnecting) Ready(); };
+        Client.OnAutoReconnected += (_, _) => { if (reconnecting) Ready(true); };
         bool interactive = server.PromptInWindows || password == null;
         Client.OnLogonError += (_, e) => logonError = e.lError;
         Client.OnFatalError += (_, e) => fatalError = e.errorCode;
         Client.OnDisconnected += (_, e) =>
         {
             if (disposed || token.IsCancellationRequested) return;
-            signedIn = reconnecting = false;
+            DisplayConnected = signedIn = reconnecting = false;
             Tools?.Reset();
             windowsKey.Stop();
             resize.Stop();
@@ -357,37 +382,78 @@ internal sealed partial class RdpSurface : IConnection
     public void SetMode(DesktopMode mode)
     {
         if (disposed) return;
-        Client.AdvancedSettings9.SmartSizing = mode != DesktopMode.Native;
         Mode = mode;
         requestedSize = null;
+        ApplyLocalScale();
         ScheduleResize();
     }
 
-    private bool CanResize => !disposed && signedIn && !reconnecting && visible && host.Visible &&
-        (Mode == DesktopMode.Resize || DesktopSize.Fixed(Mode) != null);
+    private bool CanDisplay => !disposed && DisplayConnected && !reconnecting && visible && host.Visible;
+    private bool CanResize => CanDisplay && (Mode == DesktopMode.Resize || DesktopSize.Fixed(Mode) != null);
+
+    private void ApplyLocalScale()
+    {
+        if (!CanDisplay) return;
+        uint target = DesktopSize.FitZoom(Mode, remoteSize, host.ClientSize);
+        try
+        {
+            var settings = Client.AdvancedSettings9;
+            // ZoomLevel requires a live ActiveX connection. A queued layout
+            // can outlive that connection, even before OnDisconnected arrives.
+            if (Client.Connected != 1)
+            {
+                settings.SmartSizing = Mode != DesktopMode.Native;
+                return;
+            }
+            if (target != zoom)
+            {
+                // Zoom and SmartSizing are mutually exclusive. MyRDP's full
+                // screen is a monitor-sized host, with ActiveX still windowed.
+                if (settings.SmartSizing) settings.SmartSizing = false;
+                object percent = target;
+                ((IMsRdpExtendedSettings)Client.GetOcx()!).set_Property("ZoomLevel", ref percent);
+                zoom = target;
+            }
+            bool smart = Mode != DesktopMode.Native && target == 100;
+            if (settings.SmartSizing != smart) settings.SmartSizing = smart;
+            zoomUnavailable = false;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            zoomUnavailable = true;
+            try { if (zoom == 100) Client.AdvancedSettings9.SmartSizing = Mode != DesktopMode.Native; }
+            catch (COMException) { /* The control can disconnect during a layout change. */ }
+        }
+    }
 
     private void ScheduleResize()
     {
         resize.Stop();
-        if (CanResize && CurrentSize() != requestedSize) resize.Start();
+        if (CanDisplay) resize.Start();
     }
 
     private void ResizeDesktop()
     {
         resize.Stop();
-        if (!CanResize) return;
+        if (!CanDisplay) return;
         var size = CurrentSize();
-        if (size == requestedSize) return;
+        if (!CanResize || size == requestedSize)
+        {
+            ApplyLocalScale();
+            return;
+        }
         requestedSize = size;
         try
         {
             Client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, size.Millimeters(size.Width),
                 size.Millimeters(size.Height), 0, (uint)size.Scale, size.DeviceScale);
+            // A server mirroring a fixed display may accept the request but
+            // never send a size change. Fit the last confirmed picture then.
+            resize.Start();
         }
         catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
-            // Older hosts can reject a live display change. Keep the existing desktop scaled.
-            Mode = DesktopMode.Fit;
+            ApplyLocalScale();
             ResizeUnavailable?.Invoke();
         }
     }
@@ -444,6 +510,7 @@ internal sealed partial class RdpSurface : IConnection
     {
         if (disposed) return;
         windowsKey.Stop();
+        DisplayConnected = false;
         disposed = true;
         Tools?.Reset();
         resize.Stop();

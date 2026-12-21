@@ -83,7 +83,7 @@ public sealed partial class MainWindow
 
     private async Task ChooseDisplay(Live live, bool fullScreen)
     {
-        if (live.Surface is not RdpSurface desktop || live.State.Phase != Phase.Connected) return;
+        if (live.Surface is not RdpSurface { DisplayConnected: true } desktop) return;
         var screens = System.Windows.Forms.Screen.AllScreens;
         var options = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         if (fullScreen)
@@ -100,12 +100,13 @@ public sealed partial class MainWindow
         }
         var panel = new StackPanel { Spacing = 12, Children = { options, Label(fullScreen
             ? "Press and release Ctrl+Alt to return to this window. Ctrl+Alt+Left also releases the keyboard."
-            : "Resize follows the window. Fit scales the existing desktop. Fixed requests one resolution at 100% scale and keeps it while you resize MyRDP. Choose it before starting a game.") } };
+            : "Resize asks the remote PC to match this window. Fit scales the current picture locally. Fixed requests a specific resolution. If the server keeps its own resolution, MyRDP fits the picture unless you choose Actual pixels.") } };
+        panel.Children.Add(Label(desktop.DisplaySummary, 13));
         var remember = new CheckBox { Content = "Save as default for this connection" };
         if (!fullScreen && live.FromLibrary) panel.Children.Add(remember);
         if (await Ask(fullScreen ? "Full screen" : "Desktop size", panel, fullScreen ? "Enter full screen" : "Apply")
             != ContentDialogResult.Primary || live != ActiveSession || live.Surface != desktop ||
-            live.State.Phase != Phase.Connected || options.SelectedIndex < 0) return;
+            !desktop.DisplayConnected || options.SelectedIndex < 0) return;
         if (fullScreen)
         {
             var screen = screens[options.SelectedIndex];
@@ -324,7 +325,8 @@ public sealed partial class MainWindow
             PaintStatus();
             live.Indicator.Text = status.Phase == Phase.Connected && server.Protocol == Protocol.RDP
                 ? "Connected · Ctrl+Alt returns the keyboard" : status.Message;
-            desktopActions.Visibility = VisibilityFor(status.Phase == Phase.Connected &&
+            bool displayOnly = status.Phase == Phase.Connecting && live.Surface is RdpSurface { DisplayConnected: true };
+            desktopActions.Visibility = VisibilityFor(displayOnly || status.Phase == Phase.Connected &&
                 (!shared || live.Surface is SharedSurface { CanControl: true }));
             lanActions.Visibility = VisibilityFor(shared && status.Phase == Phase.Connected);
             bool physicalControl = status.Phase == Phase.Connected && pairedProfile?.Protocol == Protocol.RDP && !server.ViewOnly &&
@@ -366,7 +368,7 @@ public sealed partial class MainWindow
                         await Guard(live.ShowTools);
                 });
             }
-            disconnect.Content = status.Phase switch { Phase.Connected => "Disconnect", Phase.Connecting or Phase.Reconnecting => "Cancel", _ => "Close" };
+            disconnect.Content = displayOnly ? "Disconnect" : status.Phase switch { Phase.Connected => "Disconnect", Phase.Connecting or Phase.Reconnecting => "Cancel", _ => "Close" };
             if (status.Phase != Phase.Connected) live.Quality.Text = "";
             live.RefreshToolbar?.Invoke();
             RefreshTabTitles();
@@ -500,6 +502,7 @@ public sealed partial class MainWindow
         actions.Children.Add(ActionButton("Report", async (_, _) => await Guard(async () =>
         {
             var report = new TextBox { AcceptsReturn = true, Text = live.State.Report(server.Protocol) +
+                (live.Surface is RdpSurface rdp ? "\n\n" + rdp.DisplaySummary : "") +
                 (live.Surface is SharedSurface desktop ? "\n\n" + desktop.Statistics : "") +
                 (log == null ? "" : "\n\n" + log.Summary + "\n\nLAN activity\n" + string.Join("\n", lanHistory) + "\n\n" + log.Report),
                 IsReadOnly = true, TextWrapping = TextWrapping.Wrap };

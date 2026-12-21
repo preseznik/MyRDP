@@ -92,4 +92,13 @@ internal readonly record struct DesktopSize(int Width, int Height, int Scale)
 
     public uint Millimeters(int pixels) => (uint)Math.Round(pixels * 25.4 * 100 / (96 * Scale));
     public uint DeviceScale => Scale >= 180 ? 180u : Scale >= 140 ? 140u : 100u;
+
+    // SmartSizing shrinks a large picture. Enlarge a smaller one with the
+    // control's own zoom so mouse coordinates still match the remote pixels.
+    internal static uint FitZoom(DesktopMode mode, System.Drawing.Size remote, System.Drawing.Size viewport)
+    {
+        if (mode == DesktopMode.Native || remote.Width <= 0 || remote.Height <= 0) return 100;
+        long fit = Math.Min(100L * viewport.Width / remote.Width, 100L * viewport.Height / remote.Height);
+        return (uint)Math.Clamp(fit, 100, 500);
+    }
 }
